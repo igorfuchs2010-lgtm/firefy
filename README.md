@@ -68,10 +68,11 @@ Coloque o JSON da credencial ao lado do `Firefy.exe` com o nome **`google-client
 > Abrindo direto por `file://`, o Google bloqueia o redirecionamento do login. Use o `.exe` ou sirva a pasta na porta `47821`.
 
 ### Versão web publicada (GitHub Pages)
-- O site fica em **https://SEU-USUARIO.github.io/firefy/** (preencha com seu usuário após publicar).
+- O site está no ar em **https://igorfuchs2010-lgtm.github.io/firefy/**.
 - Na web o Firefy abre em **modo visitante**: a tela inicial mostra **Continuar como visitante** em destaque.
 - O **login Google é exclusivo do app desktop** (`Firefy.exe`), porque depende do servidor local que troca o código OAuth com segurança. Na versão web o botão do Google fica oculto, com aviso explicando isso.
 - Biblioteca local, curtidas e downloads continuam funcionando e ficam salvos **só no navegador** (IndexedDB/localStorage).
+- Catálogo e reprodução online (Audius/Internet Archive) funcionam normalmente na web.
 
 ## Rodando em segundo plano (bandeja do sistema)
 - Fechar a janela (**X**, **Alt+F4**) ou **minimizar** não encerra o Firefy: ele continua tocando e fica no **ícone da bandeja** (perto do relógio).
@@ -107,6 +108,8 @@ A pasta `build/` contém os scripts usados para gerar o ícone (`make-icon.ps1`,
    - **Nunca envie** `google-client.json` (contém o Client Secret), `Firefy.exe`, DLLs, `host/` ou `build/` — o `.gitignore` já bloqueia esses arquivos.
 3. No repositório: **Settings → Pages → Source: Deploy from a branch → Branch: `main` / `/ (root)` → Save**.
 4. Em alguns minutos o site fica em `https://SEU-USUARIO.github.io/firefy/`.
+
+Repositório oficial deste projeto: <https://github.com/igorfuchs2010-lgtm/firefy>
 
 ## Estrutura
 ```
