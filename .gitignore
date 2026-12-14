@@ -1,0 +1,18 @@
+# Credenciais privadas - NUNCA publicar
+google-client.json
+
+# App Windows e binários
+Firefy.exe
+*.exe
+*.dll
+*.pdb
+*.log
+
+# Build / código nativo auxiliar
+host/
+build/
+
+# Sistema
+Thumbs.db
+desktop.ini
+.DS_Store

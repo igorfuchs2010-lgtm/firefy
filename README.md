@@ -1,0 +1,130 @@
+﻿# Firefy 🔥
+
+Player de música desktop/web (HTML/CSS/JS) com tema visual inspirado em **FIRESTARTER (K/DA)** — e um app Windows pronto (`Firefy.exe`).
+
+## Destaques
+
+### Visual
+- Interface escura com vidro/blur, gradientes de fogo, cards e player refinados.
+- Fundo com **chamas dançantes em canvas**, brasas, glow e fumaça.
+- Respeita `prefers-reduced-motion` (reduz o movimento quando o sistema pede).
+
+### Catálogo online (gratuito e legal)
+- **Audius** (tendências + busca)
+- **Internet Archive** (busca + destaques de áudio musical)
+- **Busca unificada** misturando as duas fontes.
+
+### Biblioteca local
+- Importação de arquivos de áudio (MP3, WAV, FLAC, M4A, OGG, etc.).
+- Persistência no navegador via **IndexedDB** (nada é enviado para servidores).
+- Remoção individual e botão para limpar a biblioteca local.
+
+### Modo offline
+- Detecta quando você fica sem internet e mostra o aviso **“Modo offline”**.
+- Os downloads feitos pelo Firefy são guardados no dispositivo (**IndexedDB**) e aparecem em
+  **Biblioteca → Disponível offline**, tocando sem internet.
+- No modo offline:
+  - a busca online fica pausada com uma mensagem explicativa;
+  - o catálogo em alta é substituído por um aviso;
+  - músicas locais e baixadas continuam funcionando normalmente.
+- Ao voltar a conexão, o app avisa e recarrega o catálogo.
+
+### Login com conta Google
+- Um clique em **Continuar com Google** abre o seletor de contas do Google no navegador do sistema — como em qualquer app desktop.
+- Login oficial via **OAuth 2.0** (Authorization Code + PKCE). O Firefy **nunca vê sua senha**.
+- O app recebe apenas nome, e-mail e foto do perfil; a sessão fica salva no dispositivo.
+- Em **Sua conta** dá para trocar de conta (abre o seletor de novo) ou sair.
+- No `Firefy.exe`, o servidor local embutido abre o navegador e troca o código pelo token (sem CORS).
+
+#### Configuração única (só na primeira vez)
+> O Google exige que cada app tenha o **próprio** Client ID. Isso é uma etapa única de ativação — depois o login fica só no clique + escolha da conta.
+
+1. Abra o [Google Cloud Console](https://console.cloud.google.com/apis/credentials) e crie um projeto.
+2. Configure a tela de consentimento (tipo **Externo**; em modo de teste, adicione seu e-mail como usuário de teste).
+3. Crie uma credencial **OAuth client ID** do tipo **Aplicativo para desktop** (não precisa cadastrar redirecionamento).
+4. Baixe o **JSON** da credencial e importe no app (**Sua conta → Importar google-client.json**), ou cole o **Client ID** e o **Client Secret**.
+5. Pronto: clique em **Continuar com Google** e escolha a conta.
+
+> Alternativa: um cliente do tipo **Aplicativo da Web** também funciona — aí cadastre `http://localhost:47821` em **Origens JavaScript autorizadas** e `http://localhost:47821/oauth2callback` em **URIs de redirecionamento autorizados**.
+
+##### Já deixar o app pronto para qualquer pessoa
+Coloque o JSON da credencial ao lado do `Firefy.exe` com o nome **`google-client.json`**. O app lê o arquivo sozinho e a tela de ativação nunca aparece — todo mundo só clica e escolhe a conta. Use `google-client.example.json` como modelo.
+
+> O login é feito no navegador do sistema e o Firefy espera a confirmação. O servidor local embutido está ativo enquanto o `Firefy.exe` está aberto.
+> Mantenha o `google-client.json` privado: ele contém o Client Secret da sua credencial. Não publique esse arquivo.
+
+### Tela de boas-vindas (primeiro uso)
+- Na primeira vez que o app é aberto, aparece uma **tela de login em tela cheia**.
+- **Continuar com Google** vai direto ao seletor de contas.
+- Abaixo, de forma discreta, existe **Entrar como visitante** para usar o app sem conta.
+- A escolha fica salva: quem já entrou ou escolheu visitante **não vê a tela de novo**.
+- Depois dá para entrar quando quiser em **Sua conta** (canto superior direito).
+
+## Como rodar (site)
+1. Abra a pasta `firefy`.
+2. Dê duplo clique em `index.html` **ou** (recomendado, para login Google) execute o `Firefy.exe`, que serve a mesma interface em `http://localhost:47821`.
+3. Para o catálogo online, é necessário conexão com a internet.
+
+> Abrindo direto por `file://`, o Google bloqueia o redirecionamento do login. Use o `.exe` ou sirva a pasta na porta `47821`.
+
+### Versão web publicada (GitHub Pages)
+- O site fica em **https://SEU-USUARIO.github.io/firefy/** (preencha com seu usuário após publicar).
+- Na web o Firefy abre em **modo visitante**: a tela inicial mostra **Continuar como visitante** em destaque.
+- O **login Google é exclusivo do app desktop** (`Firefy.exe`), porque depende do servidor local que troca o código OAuth com segurança. Na versão web o botão do Google fica oculto, com aviso explicando isso.
+- Biblioteca local, curtidas e downloads continuam funcionando e ficam salvos **só no navegador** (IndexedDB/localStorage).
+
+## Rodando em segundo plano (bandeja do sistema)
+- Fechar a janela (**X**, **Alt+F4**) ou **minimizar** não encerra o Firefy: ele continua tocando e fica no **ícone da bandeja** (perto do relógio).
+- Clique com o botão direito no ícone para **Abrir Firefy** ou **Sair**; duplo clique também reabre.
+- Abrir o atalho `Firefy.exe` de novo enquanto ele está rodando apenas **restaura a janela** (instância única) — não abre um segundo app.
+- Na primeira vez que vai para a bandeja, aparece um balão avisando que a música continua.
+- O servidor local (`http://localhost:47821`) segue ativo enquanto o app estiver na bandeja.
+
+## Como rodar (app Windows / .exe)
+- Execute `Firefy.exe` na pasta `firefy`.
+- Requer o **Microsoft Edge WebView2 Runtime** (já presente na maioria dos PCs com Windows/Edge). Se faltar, o app avisa e oferece o link de instalação.
+- Mantenha `Firefy.exe` junto de `index.html`, `styles.css`, `app.js`, `auth.js`, `firefy.ico`, do `google-client.json` (credencial do Google) e das DLLs do WebView2.
+- O ícone do app (chama do Firefy) já está embutido no executável e também aparece na janela.
+
+### Recompilar o .exe (opcional)
+Requisitos: Windows com .NET Framework 4.x (`csc.exe`) e as DLLs do WebView2 na pasta `host/`.
+
+```powershell
+& "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe" `
+  /nologo /target:winexe /platform:x64 /optimize+ `
+  /win32icon:"firefy.ico" /out:"Firefy.exe" `
+  /r:"host\Microsoft.Web.WebView2.Core.dll" `
+  /r:"host\Microsoft.Web.WebView2.WinForms.dll" `
+  /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
+  "host\Program.cs"
+```
+
+A pasta `build/` contém os scripts usados para gerar o ícone (`make-icon.ps1`, `icon-preview.png`).
+
+### Publicar o site no GitHub Pages (grátis)
+1. Crie um repositório **público** (ex.: `firefy`) na sua conta do GitHub.
+2. Envie **apenas os arquivos do site**: `index.html`, `styles.css`, `app.js`, `auth.js`, `firefy.ico`, `README.md`, `google-client.example.json` e o `.gitignore`.
+   - **Nunca envie** `google-client.json` (contém o Client Secret), `Firefy.exe`, DLLs, `host/` ou `build/` — o `.gitignore` já bloqueia esses arquivos.
+3. No repositório: **Settings → Pages → Source: Deploy from a branch → Branch: `main` / `/ (root)` → Save**.
+4. Em alguns minutos o site fica em `https://SEU-USUARIO.github.io/firefy/`.
+
+## Estrutura
+```
+firefy/
+  index.html              interface
+  styles.css              tema e layout
+  app.js                  catálogo, player, biblioteca, offline e chamas
+  auth.js                 login Google (um clique), gate de boas-vindas e modo web visitante
+  google-client.example.json  modelo do JSON de credenciais do Google
+  Firefy.exe              app Windows (WebView2 + bandeja do sistema)
+  firefy.ico              ícone do app
+  host/                   código-fonte C# do host + DLLs do WebView2
+  build/                  scripts auxiliares (ícone)
+  .gitignore              impede publicar credenciais e binários
+```
+
+## Nota legal / limites
+- Projeto independente, **não afiliado** ao Spotify, Riot Games, K/DA ou Google.
+- **Não** acessa nem reproduz conteúdo protegido por DRM do Spotify.
+- Usa apenas catálogos públicos/gratuitos (Audius e Internet Archive) e arquivos do próprio usuário.
+- Downloads e cópias offline dependem da permissão/licença/disponibilidade da fonte da faixa.
