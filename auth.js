@@ -14,7 +14,7 @@
   var SESSION_KEY = 'firefy_google_session';
   var PENDING_KEY = 'firefy_google_pending';
   var WELCOME_KEY = 'firefy_welcome_done';
-  var SCOPES = 'openid email profile';
+  var SCOPES = 'openid email profile https://www.googleapis.com/auth/youtube.readonly';
   var HOSTED_CFG = 'google-client.json';
 
   var $ = function (id) { return document.getElementById(id); };
@@ -201,6 +201,25 @@
   }
   function saveSession(session) { writeJSON(SESSION_KEY, session); }
   function clearSession() { removeKey(SESSION_KEY); }
+
+  // Avisa o app (app.js) quando a conta entra/sai, para atualizar a aba YouTube.
+  function emitAuth(session) {
+    try {
+      document.dispatchEvent(new CustomEvent('firefy-auth', { detail: { session: session || null } }));
+    } catch (e) { /* ignore */ }
+  }
+
+  // Token para a YouTube Data API (sem chave de API). Retorna { token } ou { error }.
+  // O token do Google dura ~1h; quando vence, é preciso entrar de novo.
+  function youtubeToken() {
+    var s = getSession();
+    if (!s) return { error: 'NO_SESSION' };
+    var hasYt = s.hasYt || String(s.scope || '').indexOf('youtube.readonly') >= 0;
+    if (!hasYt) return { error: 'NEED_SCOPE' };
+    if (!s.accessToken) return { error: 'NO_TOKEN' };
+    if (s.expiresAt && Date.now() > (Number(s.expiresAt) - 60000)) return { error: 'EXPIRED' };
+    return { token: s.accessToken, email: s.email || '' };
+  }
 
   function initialsFor(name, email) {
     var base = (name || email || 'F').trim();
@@ -493,10 +512,13 @@
         email: info.email || '',
         picture: info.picture || '',
         accessToken: token.access_token || '',
+        scope: token.scope || '',
+        hasYt: String(token.scope || '').indexOf('youtube.readonly') >= 0,
         expiresAt: Date.now() + (Number(token.expires_in || 3600) * 1000),
         signedAt: Date.now()
       };
       saveSession(session);
+      emitAuth(session);
       return session;
     });
   }
@@ -678,6 +700,7 @@
     clearSession();
     removeKey(PENDING_KEY);
     applyProfileUI(null);
+    emitAuth(null);
     setStatus('Você saiu da conta Google. Músicas e downloads continuam neste dispositivo.', 'ok');
     toast('Sessão encerrada.');
   }
@@ -924,6 +947,17 @@
       }
     });
   }
+
+  // API pública mínima para o app.js (busca do YouTube com a conta Google).
+  window.FirefyAuth = {
+    getSession: getSession,
+    youtubeToken: youtubeToken,
+    signIn: signInWithGoogle,
+    signOut: signOut,
+    openAccountModal: openModal,
+    hasConfig: function () { return !!getConfig().clientId; },
+    hosted: HOSTED
+  };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);

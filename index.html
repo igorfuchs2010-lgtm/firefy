@@ -283,8 +283,17 @@
             </div>
 
             <div class="yt-key-card" id="ytKeyCard" hidden>
+              <div class="yt-account">
+                <div class="yt-account-text">
+                  <strong>Conta Google</strong>
+                  <p class="yt-key-help small" id="ytAccountHelp">
+                    Entre com Google para buscar sem chave — ou cole uma chave da API abaixo.
+                  </p>
+                </div>
+                <button class="btn-secondary" id="btnYtGoogle" type="button">Entrar com Google</button>
+              </div>
               <p class="yt-key-help">
-                Cole sua chave da <strong>YouTube Data API v3</strong> (Google Cloud). Ela fica só neste
+                Ou cole sua chave da <strong>YouTube Data API v3</strong> (Google Cloud). Ela fica só neste
                 dispositivo, em <code>localStorage</code>, e nunca vai para o repositório. Cota grátis do
                 Google: <strong>10.000 unidades/dia</strong> — cada busca por texto custa ~100.
               </p>
@@ -315,9 +324,10 @@
             <div id="ytResults" class="search-results"></div>
 
             <p class="yt-legal">
-              Tocar por link funciona sem chave. Busca por texto precisa da chave. O Firefy usa o
-              <strong>player oficial</strong> do YouTube; não baixa, não extrai áudio e não bloqueia anúncios —
-              sem anúncio apenas com conta <strong>YouTube Premium</strong> logada no navegador.
+              Tocar por link funciona sem chave. Busca por texto usa a sua conta Google (no app desktop) ou
+              uma chave da API. O Firefy usa o <strong>player oficial</strong> do YouTube; não baixa, não extrai
+              áudio e não bloqueia anúncios — sem anúncio apenas com conta <strong>YouTube Premium</strong> logada
+              no navegador.
             </p>
           </div>
         </section>

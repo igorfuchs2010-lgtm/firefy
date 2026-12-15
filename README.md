@@ -19,7 +19,8 @@ Player de música desktop/web (HTML/CSS/JS) com tema visual inspirado em **FIRES
 - Aba própria (**YouTube**) na barra lateral.
 - **Colar link** (`youtube.com/watch?v=…`, `youtu.be/…`, `shorts`, `live`) toca direto no player oficial — **não precisa de chave**.
 - **Busca por texto** usa a *YouTube Data API v3*: título, canal, duração e thumbnail.
-- A chave fica **só no seu dispositivo** (`localStorage`) e nunca é publicada no repositório.
+- **Sem chave, com a conta Google**: no app desktop, entrar com Google (a mesma conta do login) já libera a busca — o Google autoriza só leitura do YouTube (`youtube.readonly`). O site publicado não tem login Google, então lá a chave é o caminho.
+- A chave (quando usada) fica **só no seu dispositivo** (`localStorage`) e nunca é publicada no repositório.
 - Cota gratuita do Google: **10.000 unidades/dia**; cada busca custa ~101 (busca + detalhes). O app mostra o gasto estimado do dia e avisa quando está acabando.
 - Controles do Firefy (play/pause, anterior/próxima, barra de progresso, volume) comandam o player do YouTube.
 - O vídeo aparece num **dock fixo** acima da barra do player, sempre visível enquanto toca.
@@ -90,6 +91,8 @@ Coloque o JSON da credencial ao lado do `Firefy.exe` com o nome **`google-client
 - O **player do YouTube** também funciona na web (cola link direto, ou busca com a sua chave da API).
 
 ### Como pegar a chave da YouTube Data API (para busca por texto)
+> No **app desktop** você pode pular esta parte: basta entrar com Google. A chave é necessária no **site publicado** e para quem usa o app como visitante.
+
 1. Abra <https://console.cloud.google.com/apis/library/youtube.googleapis.com> e crie/selecione um projeto.
 2. Ative a **YouTube Data API v3**.
 3. Vá em **Credenciais → Criar credenciais → Chave de API** e copie a chave (`AIza…`).
@@ -112,6 +115,13 @@ A chave vai na URL de cada chamada, então ela nunca é "secreta" de verdade —
 Com isso, a chave só funciona vindas desses endereços: se alguém copiar do seu `localStorage`, o Google recusa em qualquer outro site. Cota estourada? O Firefy avisa, e você continua tocando **colando link** (sem chave, sem gastar busca).
 
 > Se depois aparecer `API_KEY_HTTP_REFERRER_BLOCKED` (ou "chave inválida"), confira se o endereço exato do site está na lista — inclusive `localhost` se você roda o `Firefy.exe`.
+
+### Busca com a conta Google (sem chave, só no app desktop)
+
+- O login Google agora pede também o escopo `https://www.googleapis.com/auth/youtube.readonly` (apenas leitura do YouTube).
+- Se o Google recusar com “app não verificado / acesso bloqueado”: no Google Cloud → **Tela de consentimento OAuth**, adicione esse escopo e inclua sua conta em **Usuários de teste** (ou publique o app).
+- O token dura ~1h. Quando vence, o Firefy avisa e é só clicar em **Entrar com Google** outra vez.
+- A cota continua sendo do **seu projeto** (10.000/dia): o token substitui a chave, não aumenta a cota.
 
 ## Rodando em segundo plano (bandeja do sistema)
 - Fechar a janela (**X**, **Alt+F4**) ou **minimizar** não encerra o Firefy: ele continua tocando e fica no **ícone da bandeja** (perto do relógio).

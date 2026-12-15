@@ -564,21 +564,51 @@
     };
   }
 
+  // A busca pode usar a chave da API ou o token da conta Google logada
+  // (escopo youtube.readonly). Sem nenhum dos dois, só tocar por link.
+  function ytAccountAuth() {
+    const api = window.FirefyAuth;
+    if (!api || typeof api.youtubeToken !== 'function') return { error: 'NO_SUPPORT' };
+    try { return api.youtubeToken() || { error: 'NO_TOKEN' }; }
+    catch { return { error: 'NO_TOKEN' }; }
+  }
+
+  function ytHasSearchAuth() {
+    if (state.ytKey) return true;
+    return !!ytAccountAuth().token;
+  }
+
+  function ytAuthHelp(code) {
+    const api = window.FirefyAuth;
+    if (api && api.hosted) return 'No site publicado não há login Google: cole uma chave da API (ou toque colando link).';
+    if (code === 'NEED_SCOPE') return 'Sua conta Google está conectada, mas sem permissão do YouTube. Clique em "Entrar com Google" para liberar.';
+    if (code === 'EXPIRED') return 'A sessão do Google expirou (dura ~1h). Clique em "Entrar com Google" de novo.';
+    if (code === 'NO_SESSION') return 'Entre com sua conta Google para buscar sem chave, ou cole uma chave da API.';
+    if (code === 'NO_SUPPORT') return 'No site publicado não há login Google: cole uma chave da API (ou toque colando link).';
+    return 'Configure a busca: entre com Google ou cole uma chave da API.';
+  }
+
   async function ytApiGet(path, params, opts = {}) {
     const key = state.ytKey;
-    if (!key) {
-      const e = new Error('Sem chave da YouTube Data API.');
-      e.code = 'NO_KEY';
-      throw e;
-    }
     const url = new URL('https://www.googleapis.com/youtube/v3/' + path);
     Object.keys(params).forEach((k) => {
       if (params[k] != null && params[k] !== '') url.searchParams.set(k, params[k]);
     });
-    url.searchParams.set('key', key);
+    const headers = { Accept: 'application/json' };
+    if (key) {
+      url.searchParams.set('key', key);
+    } else {
+      const acc = ytAccountAuth();
+      if (!acc.token) {
+        const e = new Error('Sem autorização para a YouTube Data API.');
+        e.code = 'AUTH_' + (acc.error || 'NO_TOKEN');
+        throw e;
+      }
+      headers.Authorization = 'Bearer ' + acc.token;
+    }
     let res;
     try {
-      res = await fetch(url.toString());
+      res = await fetch(url.toString(), { headers });
     } catch (err) {
       const e = new Error('Falha de rede ao falar com o YouTube.');
       e.code = 'NETWORK';
@@ -893,11 +923,34 @@
   function renderYtKeyStatus() {
     const s = $('ytKeyStatus');
     if (!s) return;
+    const api = window.FirefyAuth;
+    const acc = ytAccountAuth();
+    const session = api && typeof api.getSession === 'function' ? api.getSession() : null;
+    const account = (session && (session.email || session.name)) || 'conta Google';
+
+    const btn = $('btnYtGoogle');
+    if (btn) {
+      const hosted = !!(api && api.hosted);
+      btn.hidden = hosted;
+      if (!hosted) btn.textContent = session ? 'Reconectar Google' : 'Entrar com Google';
+    }
+    const help = $('ytAccountHelp');
+    if (help) {
+      if (!api) help.textContent = 'Login Google indisponível nesta versão: use uma chave da API.';
+      else if (api.hosted) help.textContent = 'No site publicado o login Google não está disponível — use uma chave da API.';
+      else if (acc.token) help.textContent = `Conectado como ${account}. A busca no YouTube funciona sem chave.`;
+      else if (session) help.textContent = ytAuthHelp(acc.error);
+      else help.textContent = 'Entre com Google para buscar sem chave — ou cole uma chave da API abaixo.';
+    }
+
     if (state.ytKey) {
       s.textContent = 'Chave salva neste dispositivo. Busca por texto ativa.';
       s.classList.add('ok');
+    } else if (acc.token) {
+      s.textContent = `Busca liberada pela conta Google (${account}), sem chave.`;
+      s.classList.add('ok');
     } else {
-      s.textContent = 'Sem chave: você ainda pode tocar colando um link do YouTube.';
+      s.textContent = 'Sem chave e sem conta Google: você ainda pode tocar colando um link do YouTube.';
       s.classList.remove('ok');
     }
   }
@@ -958,7 +1011,7 @@
 
   async function playYoutubeById(id) {
     let track = null;
-    if (state.ytKey) {
+    if (ytHasSearchAuth()) {
       try { track = await fetchYouTubeVideo(id); }
       catch (err) { console.warn('YouTube video details:', err); }
     }
@@ -987,9 +1040,10 @@
       await playYoutubeById(linkedId);
       return;
     }
-    if (!state.ytKey) {
-      showToast('Configure a chave da YouTube Data API para buscar por texto.');
+    if (!ytHasSearchAuth()) {
+      showToast(ytAuthHelp(ytAccountAuth().error));
       openYtKeyCard(true);
+      renderYtKeyStatus();
       return;
     }
     ytLoadingRow(`Buscando "${input}" no YouTube...`);
@@ -1002,11 +1056,21 @@
     } catch (err) {
       console.warn('YouTube search:', err);
       let msg = 'Não foi possível buscar no YouTube agora.';
-      if (err.code === 'quotaExceeded') {
+      if (err.code && String(err.code).startsWith('AUTH_')) {
+        msg = ytAuthHelp(String(err.code).slice(5));
+        openYtKeyCard(true);
+        renderYtKeyStatus();
+      } else if (err.code === 'quotaExceeded') {
         msg = 'Cota diária da YouTube Data API esgotada. Cole um link do YouTube para tocar agora, ou aguarde o reset (meia-noite do Pacífico).';
       } else if (err.code === 'keyInvalid' || err.code === 'badRequest') {
         msg = 'Chave da API inválida. Confira a chave e se a YouTube Data API v3 está ativada no Google Cloud.';
-      } else if (err.code === 'accessNotConfigured' || err.code === 'forbidden') {
+      } else if (err.code === 'accessNotConfigured') {
+        msg = 'A YouTube Data API v3 não está ativada para esta chave/projeto.';
+      } else if (err.code === 'authError' || err.code === 'unauthenticated' || err.code === 'insufficientPermissions' || (err.code === 'forbidden' && !state.ytKey)) {
+        msg = 'O Google não aceitou a autorização da conta (token expirado ou permissão do YouTube ausente). Entre com Google de novo.';
+        openYtKeyCard(true);
+        renderYtKeyStatus();
+      } else if (err.code === 'forbidden') {
         msg = 'A YouTube Data API v3 não está ativada para esta chave/projeto.';
       } else if (err.code === 'NETWORK') {
         msg = 'Falha de rede ao falar com o YouTube. Verifique sua conexão.';
@@ -2201,6 +2265,22 @@
     }
     const ytKeyToggle = $('btnYtKeyToggle');
     if (ytKeyToggle) ytKeyToggle.addEventListener('click', () => openYtKeyCard());
+    const btnYtGoogle = $('btnYtGoogle');
+    if (btnYtGoogle) {
+      btnYtGoogle.addEventListener('click', () => {
+        const api = window.FirefyAuth;
+        if (!api || typeof api.signIn !== 'function' || api.hosted) {
+          showToast('O login Google só funciona no app desktop. No site, use uma chave da API.');
+          return;
+        }
+        if (typeof api.openAccountModal === 'function') api.openAccountModal();
+        api.signIn();
+      });
+    }
+    document.addEventListener('firefy-auth', () => {
+      renderYtKeyStatus();
+      if (state.view === 'youtube') renderYtQuota();
+    });
     const btnYtKeySave = $('btnYtKeySave');
     if (btnYtKeySave) {
       btnYtKeySave.addEventListener('click', () => {
