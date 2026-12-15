@@ -66,6 +66,12 @@
           </span>
           <span>Buscar</span>
         </button>
+        <button class="nav-item" data-view="youtube">
+          <span class="nav-icon">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M21.6 7.2a2.5 2.5 0 0 0-1.76-1.77C18.25 5 12 5 12 5s-6.25 0-7.84.43A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.76 1.77C5.75 19 12 19 12 19s6.25 0 7.84-.43a2.5 2.5 0 0 0 1.76-1.77A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8ZM10 15.2V8.8L15.5 12 10 15.2Z"/></svg>
+          </span>
+          <span>YouTube</span>
+        </button>
         <button class="nav-item" data-view="library">
           <span class="nav-icon">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M4 4h2.8v16H4V4Zm6.6 0h2.8v16h-2.8V4Zm5.2.6 2.6-.8 4.6 15.2-2.6.8L15.8 4.6Z"/></svg>
@@ -168,7 +174,7 @@
             <div class="hero-body">
               <p class="hero-label">PLAYLIST EM DESTAQUE</p>
               <h1 class="hero-title">Firestarter <span class="hero-title-accent">Mix</span></h1>
-              <p class="hero-desc">Acenda o som. Músicas em alta de catálogos online gratuitos (Audius + Internet Archive), com sua biblioteca local no mesmo lugar.</p>
+              <p class="hero-desc">Acenda o som. Músicas em alta de catálogos online gratuitos (Audius + Internet Archive), YouTube na aba própria e sua biblioteca local no mesmo lugar.</p>
               <div class="hero-meta">
                 <span class="meta-brand">FIREFY</span>
                 <span class="meta-dot"></span>
@@ -233,7 +239,7 @@
             <div class="section-head">
               <div>
                 <h2 class="section-title">Buscar</h2>
-                <p class="section-sub">Busque no Audius e no Internet Archive (catálogos online gratuitos)</p>
+                <p class="section-sub">Busque no Audius e no Internet Archive, ou vá para a aba YouTube</p>
               </div>
             </div>
             <div class="search-hint" id="searchHint">
@@ -251,7 +257,62 @@
                 <button class="chip" data-query="classical">Classical</button>
               </div>
             </div>
+            <div class="yt-cta" id="ytSearchCta" hidden>
+              <div class="yt-cta-text">
+                Quer procurar no catálogo completo do YouTube? O player é o oficial e o vídeo toca inteiro.
+              </div>
+              <button class="btn-secondary" id="btnYtCta" type="button">Buscar no YouTube</button>
+            </div>
+
             <div id="searchResults" class="search-results"></div>
+          </div>
+        </section>
+
+        <!-- YOUTUBE VIEW -->
+        <section class="view" id="view-youtube">
+          <div class="section">
+            <div class="section-head">
+              <div>
+                <h2 class="section-title">YouTube</h2>
+                <p class="section-sub">Player oficial: música completa, do jeito que está no YouTube. Sem download e sem bloqueio de anúncio.</p>
+              </div>
+              <button class="section-link" id="btnYtKeyToggle" type="button" title="Configurar a chave da YouTube Data API">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="vertical-align:-2px"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7.4-3.5c0-.5-.05-.98-.13-1.44l2.02-1.57-1.9-3.28-2.37.95a8.2 8.2 0 0 0-2.5-1.44L14.1 2h-3.8l-.42 2.72a8.2 8.2 0 0 0-2.5 1.44l-2.37-.95-1.9 3.28 2.02 1.57a8 8 0 0 0 0 2.88L3.11 15.5l1.9 3.28 2.37-.95a8.2 8.2 0 0 0 2.5 1.44l.42 2.72h3.8l.42-2.72a8.2 8.2 0 0 0 2.5-1.44l2.37.95 1.9-3.28-2.02-1.57c.08-.46.13-.94.13-1.44Z"/></svg>
+                Chave da API
+              </button>
+            </div>
+
+            <div class="yt-key-card" id="ytKeyCard" hidden>
+              <p class="yt-key-help">
+                Cole sua chave da <strong>YouTube Data API v3</strong> (Google Cloud). Ela fica só neste
+                dispositivo, em <code>localStorage</code>, e nunca vai para o repositório. Cota grátis do
+                Google: <strong>10.000 unidades/dia</strong> — cada busca por texto custa ~100.
+              </p>
+              <div class="yt-key-row">
+                <input type="password" id="ytKeyInput" placeholder="AIza..." autocomplete="off" spellcheck="false" />
+                <button class="btn-primary" id="btnYtKeySave" type="button">Salvar</button>
+                <button class="btn-secondary" id="btnYtKeyClear" type="button">Remover</button>
+              </div>
+              <p class="yt-key-status" id="ytKeyStatus"></p>
+              <p class="yt-key-help small">
+                Como obter: <strong>console.cloud.google.com</strong> → criar projeto → ativar
+                <em>YouTube Data API v3</em> → Credenciais → Chave de API.
+              </p>
+            </div>
+
+            <form class="yt-search" id="ytSearchForm" autocomplete="off">
+              <input type="text" id="ytSearchInput" placeholder="Busque uma música ou cole um link do YouTube" autocomplete="off" />
+              <button class="btn-primary" type="submit">Buscar</button>
+            </form>
+            <p class="yt-quota" id="ytQuota"></p>
+
+            <div id="ytResults" class="search-results"></div>
+
+            <p class="yt-legal">
+              Tocar por link funciona sem chave. Busca por texto precisa da chave. O Firefy usa o
+              <strong>player oficial</strong> do YouTube; não baixa, não extrai áudio e não bloqueia anúncios —
+              sem anúncio apenas com conta <strong>YouTube Premium</strong> logada no navegador.
+            </p>
           </div>
         </section>
 
@@ -345,8 +406,8 @@
         </section>
 
         <footer class="content-footer">
-          <p><span class="footer-brand">FIREFY</span> &middot; Tema visual inspirado em "FIRESTARTER" (K/DA) &middot; Catálogo online: <a href="https://audius.co" target="_blank" rel="noopener noreferrer">Audius</a> e <a href="https://archive.org" target="_blank" rel="noopener noreferrer">Internet Archive</a></p>
-          <p class="footer-note">Projeto independente, não afiliado ao Spotify, Riot Games ou K/DA. Não reproduz conteúdo protegido por DRM do Spotify. Downloads só quando a fonte/licença permite.</p>
+          <p><span class="footer-brand">FIREFY</span> &middot; Tema visual inspirado em "FIRESTARTER" (K/DA) &middot; Catálogo online: <a href="https://www.youtube.com" target="_blank" rel="noopener noreferrer">YouTube</a> (player oficial), <a href="https://audius.co" target="_blank" rel="noopener noreferrer">Audius</a> e <a href="https://archive.org" target="_blank" rel="noopener noreferrer">Internet Archive</a></p>
+          <p class="footer-note">Projeto independente, não afiliado ao Spotify, YouTube, Google, Riot Games ou K/DA. Não reproduz conteúdo protegido por DRM do Spotify. No YouTube o Firefy usa o player oficial embedado, sem baixar, extrair áudio ou bloquear anúncios. Downloads só quando a fonte/licença permite.</p>
         </footer>
       </div>
     </main>
@@ -563,6 +624,19 @@
 
       <button class="link-btn gate-cancel" id="btnGateCancel" type="button" hidden>Cancelar login</button>
       <button class="link-btn guest-link" id="btnGuest" type="button" title="Você pode entrar depois em Sua conta">Entrar como visitante</button>
+    </div>
+  </div>
+
+  <!-- Player oficial do YouTube (dock fixo, sempre visível enquanto toca) -->
+  <div class="yt-dock" id="ytDock" hidden>
+    <div class="yt-dock-head">
+      <span class="yt-dock-label">YouTube</span>
+      <button class="yt-dock-close" id="btnYtDockClose" type="button" title="Fechar player" aria-label="Fechar player">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4 6.4 5Z"/></svg>
+      </button>
+    </div>
+    <div class="yt-dock-stage" id="ytStage">
+      <div id="ytPlayerMount"></div>
     </div>
   </div>
 

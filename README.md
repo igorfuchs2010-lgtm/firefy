@@ -10,9 +10,21 @@ Player de música desktop/web (HTML/CSS/JS) com tema visual inspirado em **FIRES
 - Respeita `prefers-reduced-motion` (reduz o movimento quando o sistema pede).
 
 ### Catálogo online (gratuito e legal)
+- **YouTube** (metadados via Data API v3 + reprodução no **player oficial embedado**)
 - **Audius** (tendências + busca)
 - **Internet Archive** (busca + destaques de áudio musical)
-- **Busca unificada** misturando as duas fontes.
+- **Busca unificada** misturando Audius e Archive, com atalho para buscar no YouTube.
+
+### YouTube (player oficial)
+- Aba própria (**YouTube**) na barra lateral.
+- **Colar link** (`youtube.com/watch?v=…`, `youtu.be/…`, `shorts`, `live`) toca direto no player oficial — **não precisa de chave**.
+- **Busca por texto** usa a *YouTube Data API v3*: título, canal, duração e thumbnail.
+- A chave fica **só no seu dispositivo** (`localStorage`) e nunca é publicada no repositório.
+- Cota gratuita do Google: **10.000 unidades/dia**; cada busca custa ~101 (busca + detalhes). O app mostra o gasto estimado do dia e avisa quando está acabando.
+- Controles do Firefy (play/pause, anterior/próxima, barra de progresso, volume) comandam o player do YouTube.
+- O vídeo aparece num **dock fixo** acima da barra do player, sempre visível enquanto toca.
+- **Sem download, sem extração de áudio e sem bloqueio de anúncio**: o Firefy usa o player oficial do YouTube. Anúncio só desaparece com conta **YouTube Premium** logada no navegador.
+- Vídeos que o dono não permite incorporar (erro 101/150) são avisados com o link para abrir no YouTube.
 
 ### Biblioteca local
 - Importação de arquivos de áudio (MP3, WAV, FLAC, M4A, OGG, etc.).
@@ -73,6 +85,16 @@ Coloque o JSON da credencial ao lado do `Firefy.exe` com o nome **`google-client
 - O **login Google é exclusivo do app desktop** (`Firefy.exe`), porque depende do servidor local que troca o código OAuth com segurança. Na versão web o botão do Google fica oculto, com aviso explicando isso.
 - Biblioteca local, curtidas e downloads continuam funcionando e ficam salvos **só no navegador** (IndexedDB/localStorage).
 - Catálogo e reprodução online (Audius/Internet Archive) funcionam normalmente na web.
+- O **player do YouTube** também funciona na web (cola link direto, ou busca com a sua chave da API).
+
+### Como pegar a chave da YouTube Data API (para busca por texto)
+1. Abra <https://console.cloud.google.com/apis/library/youtube.googleapis.com> e crie/selecione um projeto.
+2. Ative a **YouTube Data API v3**.
+3. Vá em **Credenciais → Criar credenciais → Chave de API** e copie a chave (`AIza…`).
+4. No Firefy: aba **YouTube → Chave da API**, cole e salve.
+5. Opcional: restrinja a chave por HTTP referrer (`https://igorfuchs2010-lgtm.github.io/*` e `http://localhost:47821/*`) para reduzir abuso.
+
+> A cota gratuita é de **10.000 unidades/dia** por projeto. Cada busca por texto custa ~101 unidades (≈98 buscas/dia). Tocar por link custa 1 unidade (ou nada, sem chave).
 
 ## Rodando em segundo plano (bandeja do sistema)
 - Fechar a janela (**X**, **Alt+F4**) ou **minimizar** não encerra o Firefy: ele continua tocando e fica no **ícone da bandeja** (perto do relógio).
@@ -116,7 +138,7 @@ Repositório oficial deste projeto: <https://github.com/igorfuchs2010-lgtm/firef
 firefy/
   index.html              interface
   styles.css              tema e layout
-  app.js                  catálogo, player, biblioteca, offline e chamas
+  app.js                  catálogo (YouTube/Audius/Archive), player, biblioteca, offline e chamas
   auth.js                 login Google (um clique), gate de boas-vindas e modo web visitante
   google-client.example.json  modelo do JSON de credenciais do Google
   Firefy.exe              app Windows (WebView2 + bandeja do sistema)
@@ -127,7 +149,8 @@ firefy/
 ```
 
 ## Nota legal / limites
-- Projeto independente, **não afiliado** ao Spotify, Riot Games, K/DA ou Google.
+- Projeto independente, **não afiliado** ao Spotify, YouTube, Google, Riot Games ou K/DA.
 - **Não** acessa nem reproduz conteúdo protegido por DRM do Spotify.
 - Usa apenas catálogos públicos/gratuitos (Audius e Internet Archive) e arquivos do próprio usuário.
+- **YouTube**: metadados pela API oficial e reprodução pelo **player oficial embedado** (IFrame Player API). O Firefy não baixa, não extrai o áudio, não remove anúncios e não contorna restrições do YouTube; vídeos com incorporação bloqueada mostram aviso.
 - Downloads e cópias offline dependem da permissão/licença/disponibilidade da fonte da faixa.
