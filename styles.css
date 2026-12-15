@@ -942,7 +942,6 @@ tr.playing.paused .num-eq i { animation-play-state: paused; }
 }
 .source-audius { color: #d9c7ff; background: rgba(130, 90, 255, 0.14); border-color: rgba(130,90,255,0.25); }
 .source-archive { color: #ffd3a8; background: rgba(255, 140, 60, 0.12); border-color: rgba(255,140,60,0.25); }
-.source-deezer { color: #ffb8e6; background: rgba(255, 60, 170, 0.12); border-color: rgba(255,60,170,0.25); }
 .source-local { color: #cfe7d4; background: rgba(90, 180, 120, 0.12); border-color: rgba(90,180,120,0.25); }
 /* ============ SEARCH / LIBRARY / FOOTER ============ */
 .search-hint { padding: 52px 20px 30px; text-align: center; color: #a8a2a0; }
