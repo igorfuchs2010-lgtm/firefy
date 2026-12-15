@@ -13,6 +13,8 @@
   const TRENDING_LIMIT = 10;
   const SEARCH_LIMIT_AUDIUS = 12;
   const SEARCH_LIMIT_ARCHIVE = 12;
+  const SEARCH_LIMIT_DEEZER = 12;
+  const DEEZER_TRENDING_LIMIT = 6;
   const ARCHIVE_TRENDING_LIMIT = 6;
   const DB_NAME = 'firefy_db';
   const DB_VERSION = 2;
@@ -121,10 +123,13 @@
   function safeFileName(name) {
     return String(name || 'track').replace(/[\\/:*?"<>|]+/g, '_').trim().slice(0, 120) || 'track';
   }
-  function sourceBadge(source, isLocal) {
+  function sourceBadge(source, isLocal, isPreview) {
     if (isLocal || source === 'Local') return '<span class="source-badge source-local">Local</span>';
     if (source === 'Audius') return '<span class="source-badge source-audius">Audius</span>';
     if (source === 'Internet Archive') return '<span class="source-badge source-archive">Archive</span>';
+    if (source === 'Deezer') {
+      return `<span class="source-badge source-deezer" title="O Deezer libera apenas a prévia de 30 segundos">Deezer${isPreview ? ' · 30s' : ''}</span>`;
+    }
     return `<span class="source-badge">${esc(source || 'Online')}</span>`;
   }
 
@@ -460,6 +465,99 @@
     if (parts.length === 2) return parts[0] * 60 + parts[1];
     return null;
   }
+
+  // -------- Deezer (metadados + prévia oficial de 30s) --------
+  // A API pública do Deezer não envia cabeçalhos CORS, então usamos JSONP.
+  // Ela libera apenas a prévia de 30 segundos de cada faixa; o Firefy não
+  // baixa nem reproduz a faixa completa do Deezer.
+  let deezerSeq = 0;
+  function fetchDeezerJSON(path) {
+    return new Promise((resolve, reject) => {
+      const cb = 'firefyDeezerCb' + (++deezerSeq);
+      const script = document.createElement('script');
+      let finished = false;
+      const cleanup = () => {
+        try { delete window[cb]; } catch (e) { window[cb] = undefined; }
+        script.remove();
+      };
+      const timer = setTimeout(() => {
+        if (finished) return;
+        finished = true;
+        cleanup();
+        reject(new Error('Deezer demorou para responder'));
+      }, 10000);
+      window[cb] = (data) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        cleanup();
+        if (data && data.error) reject(new Error(data.error.message || 'Erro do Deezer'));
+        else resolve(data);
+      };
+      script.onerror = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        cleanup();
+        reject(new Error('Deezer não respondeu'));
+      };
+      const sep = path.indexOf('?') >= 0 ? '&' : '?';
+      script.src = 'https://api.deezer.com' + path + sep + 'output=jsonp&callback=' + cb;
+      script.async = true;
+      document.head.appendChild(script);
+    });
+  }
+
+  function normalizeDeezerTrack(t) {
+    if (!t || !t.preview) return null;
+    const album = t.album || {};
+    const artwork = album.cover_xl || album.cover_big || album.cover_medium || album.cover || null;
+    const artist = (t.artist && t.artist.name) || 'Artista desconhecido';
+    return {
+      id: 'deezer_' + t.id,
+      deezerId: t.id,
+      title: t.title || t.title_short || 'Sem título',
+      artist,
+      artwork,
+      duration: 30,                    // a API pública entrega só a prévia
+      fullDuration: Number(t.duration) || 0,
+      streamUrl: t.preview,
+      downloadUrl: null,               // prévia não é para download
+      downloadName: null,
+      permalink: t.link || null,
+      plays: t.rank ?? null,
+      isLocal: false,
+      isPreview: true,
+      source: 'Deezer'
+    };
+  }
+
+  async function fetchDeezerTrending() {
+    const json = await fetchDeezerJSON(`/chart/0/tracks?limit=${DEEZER_TRENDING_LIMIT}`);
+    const list = Array.isArray(json && json.data) ? json.data : [];
+    return list.map(normalizeDeezerTrack).filter(Boolean);
+  }
+
+  async function searchDeezer(query) {
+    const json = await fetchDeezerJSON(`/search?q=${encodeURIComponent(query)}&limit=${SEARCH_LIMIT_DEEZER}`);
+    const list = Array.isArray(json && json.data) ? json.data : [];
+    return list.map(normalizeDeezerTrack).filter(Boolean);
+  }
+
+  // As URLs de prévia do Deezer expiram; renova antes de tocar.
+  async function refreshDeezerPreview(track) {
+    if (!track || track.source !== 'Deezer' || !track.deezerId) return track;
+    try {
+      const t = await fetchDeezerJSON('/track/' + encodeURIComponent(track.deezerId));
+      if (t && t.preview) track.streamUrl = t.preview;
+      if (t && t.album && !track.artwork) {
+        track.artwork = t.album.cover_xl || t.album.cover_big || t.album.cover_medium || null;
+      }
+    } catch (err) {
+      console.warn('Não foi possível renovar a prévia do Deezer:', err);
+    }
+    return track;
+  }
   // -------------------- RENDERING --------------------
   function renderSkeletonCards(count) {
     trendingGrid.innerHTML = '';
@@ -528,8 +626,8 @@
       ? `<img class="track-thumb" src="${esc(track.artwork)}" alt="" loading="lazy" onerror="this.style.display='none'" />`
       : `<div class="track-thumb-fallback">♫</div>`;
     const safeList = esc(listRefName);
-    const sourceCell = sourceBadge(track.source, track.isLocal);
-    const canDownload = !!(track.downloadUrl || track.streamUrl || track.isLocal || track.source === 'Internet Archive' || track.source === 'Audius');
+    const sourceCell = sourceBadge(track.source, track.isLocal, track.isPreview);
+    const canDownload = !track.isPreview && !!(track.downloadUrl || track.streamUrl || track.isLocal || track.source === 'Internet Archive' || track.source === 'Audius');
     const showRemoveLocal = !!(opts.showRemoveLocal && track.isLocal);
     const showRemoveOffline = !!(opts.showRemoveOffline && track.isOffline);
 
@@ -671,11 +769,15 @@
     });
 
     btnLike.classList.toggle('liked', !!(state.current && state.liked[state.current.id]));
-    btnDownload.disabled = !(state.current && (state.current.downloadUrl || state.current.streamUrl || state.current.isLocal || state.current.source === 'Internet Archive' || state.current.source === 'Audius'));
+    btnDownload.disabled = !(state.current && !state.current.isPreview && (state.current.downloadUrl || state.current.streamUrl || state.current.isLocal || state.current.source === 'Internet Archive' || state.current.source === 'Audius'));
   }
   // -------------------- DOWNLOADS --------------------
   async function downloadTrack(track) {
     if (!track) return;
+    if (track.isPreview) {
+      showToast('Deezer libera só a prévia de 30s: download indisponível. Ouça a faixa completa no Deezer.');
+      return;
+    }
     try {
       showToast('Preparando download...');
       let t = track;
@@ -834,6 +936,8 @@
         renderHomeList();
         renderSearchResultsCurrent();
       }
+
+      if (track.source === 'Deezer') await refreshDeezerPreview(track);
 
       if (!track.streamUrl) throw new Error('Faixa sem URL de streaming');
 
@@ -1224,23 +1328,26 @@
             <th class="col-dur">Duração</th>
           </tr></thead>
           <tbody id="searchListBody">
-            <tr class="empty-row"><td colspan="4">Buscando "${esc(q)}" em Audius e Internet Archive...</td></tr>
+            <tr class="empty-row"><td colspan="4">Buscando "${esc(q)}" em Deezer, Audius e Internet Archive...</td></tr>
           </tbody>
         </table>
       </div>`;
 
     try {
-      const [audiusRes, archiveRes] = await Promise.allSettled([
+      const [audiusRes, archiveRes, deezerRes] = await Promise.allSettled([
         searchAudius(q),
-        searchArchive(q)
+        searchArchive(q),
+        searchDeezer(q)
       ]);
       const audius = audiusRes.status === 'fulfilled' ? audiusRes.value : [];
       const archive = archiveRes.status === 'fulfilled' ? archiveRes.value : [];
+      const deezer = deezerRes.status === 'fulfilled' ? deezerRes.value : [];
       if (audiusRes.status === 'rejected') console.warn('Audius search error:', audiusRes.reason);
       if (archiveRes.status === 'rejected') console.warn('Archive search error:', archiveRes.reason);
+      if (deezerRes.status === 'rejected') console.warn('Deezer search error:', deezerRes.reason);
 
       // Interleave results to mix sources
-      const mixed = interleave([audius, archive]);
+      const mixed = interleave([audius, archive, deezer]);
       state.searchResults = mixed;
       const tbody = document.getElementById('searchListBody');
       renderTrackTable(tbody, mixed, 'search', { emptyMessage: `Nenhum resultado para "${q}".` });
@@ -1252,6 +1359,7 @@
         const parts = [];
         if (audius.length) parts.push(`Audius: ${audius.length}`);
         if (archive.length) parts.push(`Archive: ${archive.length}`);
+        if (deezer.length) parts.push(`Deezer: ${deezer.length}`);
         if (parts.length) showToast(`Resultados: ${parts.join(' • ')}`);
       }
     } catch (err) {
@@ -1781,18 +1889,21 @@
     renderSkeletonCards(6);
     homeTrackList.innerHTML = `<tr class="empty-row"><td colspan="4">Carregando faixas em alta...</td></tr>`;
     try {
-      const [audiusRes, archiveRes] = await Promise.allSettled([
+      const [audiusRes, archiveRes, deezerRes] = await Promise.allSettled([
         fetchAudiusTrending(),
-        fetchArchiveTrending()
+        fetchArchiveTrending(),
+        fetchDeezerTrending()
       ]);
       const audius = audiusRes.status === 'fulfilled' ? audiusRes.value : [];
       const archive = archiveRes.status === 'fulfilled' ? archiveRes.value : [];
+      const deezer = deezerRes.status === 'fulfilled' ? deezerRes.value : [];
       if (audiusRes.status === 'rejected') console.warn('Audius trending error:', audiusRes.reason);
       if (archiveRes.status === 'rejected') console.warn('Archive trending error:', archiveRes.reason);
+      if (deezerRes.status === 'rejected') console.warn('Deezer trending error:', deezerRes.reason);
 
-      const mixed = interleave([audius, archive]).slice(0, 18);
+      const mixed = interleave([audius, archive, deezer]).slice(0, 18);
       state.tracks = mixed;
-      heroTrackCount.textContent = `${mixed.length} músicas • Audius + Internet Archive`;
+      heroTrackCount.textContent = `${mixed.length} músicas • Deezer (30s) + Audius + Archive`;
 
       renderTrendingCards(mixed.slice(0, 6));
       renderHomeList();

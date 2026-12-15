@@ -10,9 +10,12 @@ Player de música desktop/web (HTML/CSS/JS) com tema visual inspirado em **FIRES
 - Respeita `prefers-reduced-motion` (reduz o movimento quando o sistema pede).
 
 ### Catálogo online (gratuito e legal)
+- **Deezer** (metadados e prévia oficial de 30s via API pública)
 - **Audius** (tendências + busca)
 - **Internet Archive** (busca + destaques de áudio musical)
-- **Busca unificada** misturando as duas fontes.
+- **Busca unificada** misturando as três fontes.
+
+> **Deezer = prévia de 30 segundos.** A API pública do Deezer entrega apenas um trecho de 30s de cada faixa. O Firefy reproduce essa prévia oficial e não baixa, não contorna DRM e não toca a faixa completa. Para ouvir inteira, use o Deezer.
 
 ### Biblioteca local
 - Importação de arquivos de áudio (MP3, WAV, FLAC, M4A, OGG, etc.).
@@ -23,6 +26,7 @@ Player de música desktop/web (HTML/CSS/JS) com tema visual inspirado em **FIRES
 - Detecta quando você fica sem internet e mostra o aviso **“Modo offline”**.
 - Os downloads feitos pelo Firefy são guardados no dispositivo (**IndexedDB**) e aparecem em
   **Biblioteca → Disponível offline**, tocando sem internet.
+- Prévias do Deezer **não** entram em downloads/offline (a API libera só 30s e sem arquivo para salvar).
 - No modo offline:
   - a busca online fica pausada com uma mensagem explicativa;
   - o catálogo em alta é substituído por um aviso;
@@ -116,7 +120,7 @@ Repositório oficial deste projeto: <https://github.com/igorfuchs2010-lgtm/firef
 firefy/
   index.html              interface
   styles.css              tema e layout
-  app.js                  catálogo, player, biblioteca, offline e chamas
+  app.js                  catálogo (Deezer/Audius/Archive), player, biblioteca, offline e chamas
   auth.js                 login Google (um clique), gate de boas-vindas e modo web visitante
   google-client.example.json  modelo do JSON de credenciais do Google
   Firefy.exe              app Windows (WebView2 + bandeja do sistema)
@@ -127,7 +131,8 @@ firefy/
 ```
 
 ## Nota legal / limites
-- Projeto independente, **não afiliado** ao Spotify, Riot Games, K/DA ou Google.
+- Projeto independente, **não afiliado** ao Spotify, Riot Games, K/DA, Google, Deezer ou TeraBox.
 - **Não** acessa nem reproduz conteúdo protegido por DRM do Spotify.
-- Usa apenas catálogos públicos/gratuitos (Audius e Internet Archive) e arquivos do próprio usuário.
+- Usa apenas catálogos públicos/gratuitos (Deezer com prévia de 30s, Audius e Internet Archive) e arquivos do próprio usuário.
+- O Deezer é usado somente via API pública, para metadados e a **prévia oficial de 30s**; não há download de faixas completas.
 - Downloads e cópias offline dependem da permissão/licença/disponibilidade da fonte da faixa.
