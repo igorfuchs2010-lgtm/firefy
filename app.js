@@ -22,6 +22,7 @@
   // YouTube Data API v3 (metadados + player oficial embed)
   const YT_KEY_LS = 'firefy_yt_key';
   const YT_QUOTA_LS = 'firefy_yt_quota';
+  const YT_MINI_LS = 'firefy_yt_mini';
   const YT_SEARCH_UNITS = 100;   // custo de search.list
   const YT_DETAILS_UNITS = 1;    // custo de videos.list
   const YT_DAILY_UNITS = 10000;  // cota gratuita padrão do Google
@@ -50,7 +51,8 @@
       player: null,
       ready: false,
       timer: null,
-      lastError: null
+      lastError: null,
+      mini: !!loadJSON(YT_MINI_LS, false)
     },
   };
 
@@ -647,6 +649,25 @@
     const dock = $('ytDock');
     if (!dock) return;
     dock.hidden = !show;
+    if (show) applyYtMini(state.yt.mini);
+  }
+
+  // Mini player: mantém o player oficial SEMPRE visível, só no menor tamanho
+  // permitido pelo YouTube (200×200). O vídeo continua lá — o Firefy não pode
+  // esconder o player nem separar áudio e vídeo (termos do YouTube).
+  function applyYtMini(mini) {
+    const dock = $('ytDock');
+    if (!dock) return;
+    const on = !!mini;
+    state.yt.mini = on;
+    dock.classList.toggle('compact', on);
+    const btn = $('btnYtMini');
+    if (btn) {
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.title = on ? 'Player grande' : 'Mini player (tamanho mínimo do YouTube)';
+      btn.setAttribute('aria-label', btn.title);
+    }
+    saveJSON(YT_MINI_LS, on);
   }
 
   function stopYtProgress() {
@@ -2221,6 +2242,8 @@
     }
     const btnYtDockClose = $('btnYtDockClose');
     if (btnYtDockClose) btnYtDockClose.addEventListener('click', () => ytStop(false));
+    const btnYtMini = $('btnYtMini');
+    if (btnYtMini) btnYtMini.addEventListener('click', () => applyYtMini(!state.yt.mini));
     const btnYtCta = $('btnYtCta');
     if (btnYtCta) {
       btnYtCta.addEventListener('click', () => {
@@ -2561,6 +2584,7 @@
     renderOffline();
     applyConnectivity();
     renderYtQuota();
+    applyYtMini(state.yt.mini);
     await loadLocalLibrary(); // loads persisted local tracks
     await loadOfflineLibrary(); // loads cached offline tracks
     await loadTrending(false);

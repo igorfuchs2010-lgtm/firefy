@@ -1772,6 +1772,8 @@ body.firefy-hosted .welcome-card .account-privacy { color: #7f7773; }
   background: transparent; border: 0; color: #c9bab5; cursor: pointer;
 }
 .yt-dock-close:hover { background: rgba(255,255,255,0.09); color: #fff; }
+.yt-dock-actions { display: flex; align-items: center; gap: 2px; }
+.yt-dock-close[aria-pressed="true"] { background: rgba(255,120,70,0.20); color: #ffd0bd; }
 .yt-dock-stage {
   position: relative;
   width: 100%;
@@ -1842,3 +1844,8 @@ body.firefy-hosted .welcome-card .account-privacy { color: #7f7773; }
   .yt-search .btn-primary { width: 100%; }
   .yt-cta { flex-direction: column; align-items: flex-start; }
 }
+
+/* Mini player: menor tamanho que o YouTube permite (200×200). O vídeo
+   continua visível — o app não esconde o player nem separa áudio/vídeo. */
+.yt-dock.compact { width: 200px; left: auto; }
+.yt-dock.compact .yt-dock-stage { aspect-ratio: auto; height: 200px; }

@@ -298,6 +298,12 @@
                 Como obter: <strong>console.cloud.google.com</strong> → criar projeto → ativar
                 <em>YouTube Data API v3</em> → Credenciais → Chave de API.
               </p>
+              <p class="yt-key-help small">
+                <strong>Dica:</strong> na mesma chave, em <em>Restrições de aplicativo</em>, escolha
+                <em>Referenciadores HTTP</em> e libere só
+                <code>https://igorfuchs2010-lgtm.github.io/*</code> e <code>http://localhost:47821/*</code>.
+                Assim ninguém usa sua cota em outro site.
+              </p>
             </div>
 
             <form class="yt-search" id="ytSearchForm" autocomplete="off">
@@ -631,9 +637,14 @@
   <div class="yt-dock" id="ytDock" hidden>
     <div class="yt-dock-head">
       <span class="yt-dock-label">YouTube</span>
-      <button class="yt-dock-close" id="btnYtDockClose" type="button" title="Fechar player" aria-label="Fechar player">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4 6.4 5Z"/></svg>
-      </button>
+      <span class="yt-dock-actions">
+        <button class="yt-dock-close" id="btnYtMini" type="button" title="Mini player (tamanho mínimo do YouTube)" aria-label="Mini player" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M5 6.5h14v2H5v-2Zm0 4.5h9v2H5v-2Zm0 4.5h14v2H5v-2Z"/></svg>
+        </button>
+        <button class="yt-dock-close" id="btnYtDockClose" type="button" title="Fechar player" aria-label="Fechar player">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4 6.4 5Z"/></svg>
+        </button>
+      </span>
     </div>
     <div class="yt-dock-stage" id="ytStage">
       <div id="ytPlayerMount"></div>

@@ -23,6 +23,8 @@ Player de música desktop/web (HTML/CSS/JS) com tema visual inspirado em **FIRES
 - Cota gratuita do Google: **10.000 unidades/dia**; cada busca custa ~101 (busca + detalhes). O app mostra o gasto estimado do dia e avisa quando está acabando.
 - Controles do Firefy (play/pause, anterior/próxima, barra de progresso, volume) comandam o player do YouTube.
 - O vídeo aparece num **dock fixo** acima da barra do player, sempre visível enquanto toca.
+- **Mini player**: o botão no topo do dock alterna entre o player grande e o menor tamanho que o YouTube permite (**200×200**). A escolha fica salva.
+- **Não existe "só áudio" no YouTube**: esconder o vídeo ou separar o áudio do vídeo viola os termos do YouTube (e é o mesmo caminho da extração ilegal). Para ouvir só o som, use **Audius** ou **Internet Archive** — lá o áudio é a faixa inteira e não tem vídeo.
 - **Sem download, sem extração de áudio e sem bloqueio de anúncio**: o Firefy usa o player oficial do YouTube. Anúncio só desaparece com conta **YouTube Premium** logada no navegador.
 - Vídeos que o dono não permite incorporar (erro 101/150) são avisados com o link para abrir no YouTube.
 
@@ -92,9 +94,24 @@ Coloque o JSON da credencial ao lado do `Firefy.exe` com o nome **`google-client
 2. Ative a **YouTube Data API v3**.
 3. Vá em **Credenciais → Criar credenciais → Chave de API** e copie a chave (`AIza…`).
 4. No Firefy: aba **YouTube → Chave da API**, cole e salve.
-5. Opcional: restrinja a chave por HTTP referrer (`https://igorfuchs2010-lgtm.github.io/*` e `http://localhost:47821/*`) para reduzir abuso.
 
 > A cota gratuita é de **10.000 unidades/dia** por projeto. Cada busca por texto custa ~101 unidades (≈98 buscas/dia). Tocar por link custa 1 unidade (ou nada, sem chave).
+
+### Restringir a chave (recomendado)
+
+A chave vai na URL de cada chamada, então ela nunca é "secreta" de verdade — o que protege sua cota é a **restrição**. Faça em 1 minuto:
+
+1. **console.cloud.google.com → APIs e serviços → Credenciais** → clique na sua chave.
+2. Em **Restrições de aplicativo**, escolha **Referenciadores HTTP (sites)** e adicione:
+   - `https://igorfuchs2010-lgtm.github.io/*` (site publicado)
+   - `http://localhost:47821/*` (app desktop / teste local)
+   - `http://localhost.:47821/*` (modo de teste do gate)
+3. Em **Restrições de API**, escolha **Restringir chave** → marque só **YouTube Data API v3**.
+4. **Salvar**. Pode levar alguns minutos para valer.
+
+Com isso, a chave só funciona vindas desses endereços: se alguém copiar do seu `localStorage`, o Google recusa em qualquer outro site. Cota estourada? O Firefy avisa, e você continua tocando **colando link** (sem chave, sem gastar busca).
+
+> Se depois aparecer `API_KEY_HTTP_REFERRER_BLOCKED` (ou "chave inválida"), confira se o endereço exato do site está na lista — inclusive `localhost` se você roda o `Firefy.exe`.
 
 ## Rodando em segundo plano (bandeja do sistema)
 - Fechar a janela (**X**, **Alt+F4**) ou **minimizar** não encerra o Firefy: ele continua tocando e fica no **ícone da bandeja** (perto do relógio).
