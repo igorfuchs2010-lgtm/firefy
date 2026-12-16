@@ -91,10 +91,17 @@ Coloque o JSON da credencial ao lado do `Firefy.exe` com o nome **`google-client
 - O **login Google é exclusivo do app desktop** (`Firefy.exe`), porque depende do servidor local que troca o código OAuth com segurança. Na versão web o botão do Google fica oculto, com aviso explicando isso.
 - Biblioteca local, curtidas e downloads continuam funcionando e ficam salvos **só no navegador** (IndexedDB/localStorage).
 - Catálogo e reprodução online (Audius/Internet Archive) funcionam normalmente na web.
-- O **player do YouTube** também funciona na web (cola link direto, ou busca com a sua chave da API).
+- **Player do YouTube** funciona na web (cola link direto, ou busca direto: a chave restrita do app já vai junto com o site).
 
-### Como pegar a chave da YouTube Data API (para busca por texto)
-> No **app desktop** você pode pular esta parte: basta entrar com Google. A chave é necessária no **site publicado** e para quem usa o app como visitante.
+### Busca do YouTube já vem conectada (`yt-key.public.json`)
+- O site e o app levam a chave pública do app em **`yt-key.public.json`** (`{ "key": "AIza…" }`), então **no primeiro acesso a busca do YouTube já funciona** — ninguém precisa entrar com Google nem colar chave.
+- Essa chave **não é secreta**: ela aparece no código-fonte do site, como em qualquer app web que usa APIs do Google. O que protege a cota é a **restrição no Google Cloud**: somente **YouTube Data API v3** + referenciadores HTTP do site (`https://igorfuchs2010-lgtm.github.io/*`, `http://localhost:47821/*`, `http://localhost.:47821/*`).
+- Prioridade: chave que a pessoa salvou no dispositivo > `yt-key.local.json` (desktop) > `yt-key.public.json` (automática).
+- No botão **Remover** (aba YouTube → Chave da API), a busca automática fica desligada só naquele dispositivo (`firefy_yt_local_off`), e a pessoa pode colar outra chave se quiser.
+- Para trocar a chave do app, é só editar `yt-key.public.json` no repositório.
+
+### Como pegar a chave da YouTube Data API (para uma chave própria)
+> No **app desktop** você pode pular esta parte: basta entrar com Google. A chave própria só é necessária para quem quiser usar outra cota, outra chave ou trocar a chave do app.
 
 1. Abra <https://console.cloud.google.com/apis/library/youtube.googleapis.com> e crie/selecione um projeto.
 2. Ative a **YouTube Data API v3**.
@@ -112,8 +119,8 @@ Para o `Firefy.exe` já abrir com a busca do YouTube funcionando, coloque um arq
 ```
 
 - O app lê esse arquivo **só quando roda em `localhost`** (app desktop) e só se você não tiver removido a chave no botão **Remover**.
-- O arquivo está no `.gitignore` (`yt-key.local.json` / `*.local.json`) e **nunca vai para o repositório nem para o site publicado**.
-- No site publicado (GitHub Pages) não existe esse arquivo: a chave é colada uma vez no navegador e fica em `localStorage`.
+- O arquivo está no `.gitignore` (`yt-key.local.json` / `*.local.json`) e **nunca vai para o repositório nem para o site publicado**; ele só sobrescreve a chave pública no desktop.
+- No site publicado (GitHub Pages) existe apenas a chave pública `yt-key.public.json`, usada automaticamente.
 
 ### Restringir a chave (recomendado)
 

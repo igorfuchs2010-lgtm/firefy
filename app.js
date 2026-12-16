@@ -26,6 +26,11 @@
   // Chave local opcional para o app desktop (arquivo yt-key.local.json na pasta do app,
   // ignorado pelo git). Nunca é publicada no site.
   const YT_LOCAL_OFF_LS = 'firefy_yt_local_off';
+  // Chave pública do app (yt-key.public.json): vai junto com o site/app para a
+  // busca do YouTube já funcionar no primeiro acesso, sem ninguém conectar nada.
+  // Não é segredo (qualquer app web do Google expõe a chave); a proteção é a
+  // restrição no Google Cloud: só YouTube Data API v3 + referenciadores do site.
+  const YT_PUBLIC_KEY_FILE = 'yt-key.public.json';
   const YT_SEARCH_UNITS = 100;   // custo de search.list
   const YT_DETAILS_UNITS = 1;    // custo de videos.list
   const YT_DAILY_UNITS = 10000;  // cota gratuita padrão do Google
@@ -49,6 +54,8 @@
     mode: 'audio',           // audio | youtube (quem está tocando agora)
     ytResults: [],
     ytKey: loadJSON(YT_KEY_LS, ''),
+    ytKeyLocal: false,
+    ytKeyBuiltin: false,
     yt: {
       apiPromise: null,
       player: null,
@@ -1025,29 +1032,51 @@
   }
 
   // No app desktop (localhost), se existir yt-key.local.json na pasta do app, usa a
-  // chave de lá automaticamente — o YouTube já abre conectado sem colar nada.
-  // O arquivo é ignorado pelo git e nunca vai para o site publicado.
+  // chave de lá automaticamente (tem prioridade e é ignorado pelo git).
+  // Em qualquer acesso (site publicado, primeiro uso, visitante), usa a chave
+  // pública do app (yt-key.public.json) — o YouTube já abre conectado sem colar nada.
+  // Se a pessoa salvar a própria chave, ela tem prioridade; se clicar em Remover,
+  // a flag YT_LOCAL_OFF_LS desliga as chaves automáticas neste dispositivo.
+  function parseYtKeyText(txt) {
+    const raw = String(txt || '').trim();
+    if (!raw) return '';
+    let key = '';
+    if (raw.charAt(0) === '{') {
+      try { key = String((JSON.parse(raw) || {}).key || '').trim(); } catch { key = ''; }
+    } else {
+      key = raw.replace(/^["']|["']$/g, '').trim();
+    }
+    return /^AIza[0-9A-Za-z_-]{20,}$/.test(key) ? key : '';
+  }
+
+  async function fetchYtKeyFile(path) {
+    try {
+      const res = await fetch(path, { cache: 'no-store' });
+      if (!res.ok) return '';
+      return parseYtKeyText(await res.text());
+    } catch { return ''; }
+  }
+
   async function loadLocalYtKey() {
     if (state.ytKey) return;
     if (loadJSON(YT_LOCAL_OFF_LS, false)) return;
-    if (!/^(localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname)) return;
-    try {
-      const res = await fetch('yt-key.local.json', { cache: 'no-store' });
-      if (!res.ok) return;
-      const txt = (await res.text()).trim();
-      let key = '';
-      if (txt.charAt(0) === '{') {
-        try { key = String((JSON.parse(txt) || {}).key || '').trim(); } catch { key = ''; }
-      } else {
-        key = txt.replace(/^["']|["']$/g, '').trim();
-      }
-      if (/^AIza[0-9A-Za-z_-]{20,}$/.test(key)) {
-        state.ytKey = key;
-        state.ytKeyLocal = true;
-        renderYtKeyStatus();
-        renderYtQuota();
-      }
-    } catch { /* sem arquivo local: segue sem chave */ }
+    let key = '';
+    let source = '';
+    if (/^(localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname)) {
+      key = await fetchYtKeyFile('yt-key.local.json');
+      if (key) source = 'local';
+    }
+    if (!key) {
+      key = await fetchYtKeyFile(YT_PUBLIC_KEY_FILE);
+      if (key) source = 'public';
+    }
+    if (key) {
+      state.ytKey = key;
+      state.ytKeyLocal = source === 'local';
+      state.ytKeyBuiltin = source === 'public';
+      renderYtKeyStatus();
+      renderYtQuota();
+    }
   }
 
   // Monta uma busca limpa para o YouTube Music (áudio oficial, sem vídeo).
@@ -1087,7 +1116,8 @@
     }
     const help = $('ytAccountHelp');
     if (help) {
-      if (!api) help.textContent = 'Login Google indisponível nesta versão: use uma chave da API.';
+      if (state.ytKeyBuiltin) help.textContent = 'A busca do YouTube já vem ativa no app — você não precisa conectar conta nem colar chave.';
+      else if (!api) help.textContent = 'Login Google indisponível nesta versão: use uma chave da API.';
       else if (api.hosted) help.textContent = 'No site publicado o login Google não está disponível — use uma chave da API.';
       else if (acc.token) help.textContent = `Conectado como ${account}. A busca no YouTube funciona sem chave.`;
       else if (session) help.textContent = ytAuthHelp(acc.error);
@@ -1097,7 +1127,9 @@
     if (state.ytKey) {
       s.textContent = state.ytKeyLocal
         ? 'Chave local do app (yt-key.local.json) ativa — busca por texto liberada.'
-        : 'Chave salva neste dispositivo. Busca por texto ativa.';
+        : state.ytKeyBuiltin
+          ? 'Chave do app ativa — busca por texto liberada (não precisa configurar nada).'
+          : 'Chave salva neste dispositivo. Busca por texto ativa.';
       s.classList.add('ok');
     } else if (acc.token) {
       s.textContent = `Busca liberada pela conta Google (${account}), sem chave.`;
@@ -2037,7 +2069,7 @@
       renderYtQuota();
       renderYtKeyStatus();
       if (!state.ytResults.length) {
-        ytLoadingRow('Busque uma música (precisa da chave da API) ou cole um link do YouTube para tocar no player oficial.');
+        ytLoadingRow('Busque uma música ou cole um link do YouTube para tocar no player oficial.');
       }
       const ytInput = $('ytSearchInput');
       if (ytInput) setTimeout(() => ytInput.focus(), 50);
@@ -2462,6 +2494,7 @@
         if (!/^AIza[0-9A-Za-z_-]{20,}$/.test(v)) { showToast('Essa chave não parece válida (deve começar com AIza).'); return; }
         state.ytKey = v;
         state.ytKeyLocal = false;
+        state.ytKeyBuiltin = false;
         saveJSON(YT_KEY_LS, v);
         saveJSON(YT_LOCAL_OFF_LS, false);
         input.value = '';
@@ -2476,12 +2509,13 @@
       btnYtKeyClear.addEventListener('click', () => {
         state.ytKey = '';
         state.ytKeyLocal = false;
+        state.ytKeyBuiltin = false;
         saveJSON(YT_KEY_LS, '');
         saveJSON(YT_LOCAL_OFF_LS, true);
         const input = $('ytKeyInput');
         if (input) input.value = '';
         renderYtKeyStatus();
-        showToast('Chave removida deste dispositivo.');
+        showToast('Chave removida deste dispositivo (a busca automática fica desligada aqui).');
       });
     }
     const ytResultsEl = $('ytResults');
