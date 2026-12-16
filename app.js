@@ -658,9 +658,9 @@
   }
 
   // -------------------- YOUTUBE MUSIC (catálogo de músicas no buscador) --------------------
-  // O buscador comum usa o catálogo de música do YouTube (mesma YouTube Data API,
-  // categoria Música) e prioriza os "Art Tracks" oficiais (canal "Artista - Topic":
-  // capa do álbum + áudio) — a mesma experiência de música do YouTube Music/Spotify.
+  // O buscador comum usa todo o catálogo de música do YouTube (mesma YouTube Data API,
+  // categoria Música): os "Art Tracks" oficiais (canal "Artista - Topic": capa do
+  // álbum + áudio) vêm primeiro e, em seguida, os demais clipes/vídeos musicais.
   // A reprodução continua sendo pelo player oficial e visível do YouTube; a aba
   // YouTube permanece inalterada (vídeo).
   function ytIsTopicChannel(channel) {
@@ -699,28 +699,29 @@
   }
 
   function ytSongFromVideo(track) {
-    // Cópia só para o buscador: título/artista limpos e sem frame de vídeo.
-    // Art Track (Topic) mantém a capa do álbum, que é imagem estática.
+    // Cópia só para o buscador: título/artista limpos. Todos os resultados
+    // (Art Tracks oficiais e clipes musicais) usam a thumbnail como capa na lista.
     const topic = ytIsTopicChannel(track.artist);
     return {
       ...track,
       title: ytCleanSongTitle(track.title),
       artist: ytCleanSongArtist(track.artist),
-      artwork: topic ? track.artwork : null,
+      artwork: track.artwork,
       ytMusic: true,
       ytTopic: topic
     };
   }
 
   async function searchYouTubeMusic(query) {
-    // "topic" puxa os Art Tracks oficiais (canais "Artista - Topic") para o topo.
+    // Busca ampla na categoria Música: traz Art Tracks oficiais e também
+    // clipes/vídeos musicais (só o que o player oficial consegue tocar).
     const data = await ytApiGet('search', {
       part: 'snippet',
       type: 'video',
       videoCategoryId: '10',      // Música
       videoEmbeddable: 'true',    // só o que o player oficial pode tocar
       maxResults: '50',
-      q: query + ' topic'
+      q: query
     }, { units: YT_SEARCH_UNITS });
     const ids = (data.items || []).map((i) => i.id && i.id.videoId).filter(Boolean);
     if (!ids.length) return [];
@@ -730,19 +731,19 @@
       maxResults: '50'
     }, { units: YT_DETAILS_UNITS });
     const byId = new Map((details.items || []).map((v) => [v.id, v]));
-    // Só Art Tracks oficiais (canal "Artista - Topic"): são capa do álbum + áudio,
-    // então no buscador nenhum vídeo/clipe aparece. Clipes ficam na aba YouTube.
     const seen = new Set();
-    const out = [];
+    const topicTracks = [];
+    const otherTracks = [];
     for (const id of ids) {
       const t = normalizeYouTubeVideo(byId.get(id));
-      if (!t || !ytIsTopicChannel(t.artist)) continue;
-      if (seen.has(t.ytId)) continue;
+      if (!t || seen.has(t.ytId)) continue;
       seen.add(t.ytId);
-      out.push(ytSongFromVideo(t));
-      if (out.length >= 15) break;
+      const song = ytSongFromVideo(t);
+      if (song.ytTopic) topicTracks.push(song);
+      else otherTracks.push(song);
     }
-    return out;
+    // Art Tracks oficiais (capa do álbum + áudio) primeiro; depois os clipes.
+    return topicTracks.concat(otherTracks);
   }
 
   async function fetchYouTubeVideo(id) {
@@ -1080,6 +1081,24 @@
     return (title + ' ' + artist).trim();
   }
 
+  // Botão da aba Buscar: abre a faixa direto no YouTube Music, o serviço
+  // oficial de música (áudio com capa, sem clipe). Não mexe no player da aba YouTube.
+  function ytMusicUrl(id) {
+    return 'https://music.youtube.com/watch?v=' + encodeURIComponent(String(id || ''));
+  }
+
+  function openYouTubeMusicTrack(id) {
+    if (!id) return;
+    const a = document.createElement('a');
+    a.href = ytMusicUrl(id);
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast('Abrindo no YouTube Music — lá a música toca só em áudio, com capa.');
+  }
+
   function openYtMusic() {
     const q = ytMusicQuery(state.current);
     if (!q) { showToast('Toque um vídeo do YouTube primeiro.'); return; }
@@ -1329,6 +1348,8 @@
     const canDownload = track.source !== 'YouTube' && !!(track.downloadUrl || track.streamUrl || track.isLocal || track.source === 'Internet Archive' || track.source === 'Audius');
     const showRemoveLocal = !!(opts.showRemoveLocal && track.isLocal);
     const showRemoveOffline = !!(opts.showRemoveOffline && track.isOffline);
+    // Só aparece na aba Buscar, nunca na aba YouTube (que continua com vídeo).
+    const showYouTubeMusic = !!(opts.showYouTubeMusic && track.source === 'YouTube' && track.ytId);
 
     return `
       <tr class="${playingClass}" data-track-id="${esc(track.id)}" data-list="${safeList}" data-index="${index}">
@@ -1354,6 +1375,10 @@
                 <path d="M12 21s-7.5-4.35-10.2-8.7C.33 9.96 1.02 7.1 2.94 5.22A5.4 5.4 0 0 1 10.56 5.4L12 6.84l1.44-1.44a5.4 5.4 0 0 1 7.62-.18c1.92 1.88 2.61 4.74 1.14 7.08C19.5 16.65 12 21 12 21Z"/>
               </svg>
             </button>
+            ${showYouTubeMusic ? `
+            <button class="row-action-btn row-ytmusic" data-ytmusic-id="${esc(track.ytId)}" aria-label="Ouvir no YouTube Music" title="Ouvir no YouTube Music">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6Z"/></svg>
+            </button>` : ''}
             ${canDownload ? `
             <button class="row-action-btn" data-download-id="${esc(track.id)}" data-list="${safeList}" aria-label="Baixar" title="Baixar">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 16 7 11h3V4h4v7h3l-5 5Zm-7 2h14v2H5v-2Z"/></svg>
@@ -1841,7 +1866,10 @@
   function renderSearchResultsCurrent() {
     const tbody = document.getElementById('searchListBody');
     if (!tbody) return;
-    renderTrackTable(tbody, state.searchResults || [], 'search', { emptyMessage: 'Nenhum resultado encontrado.' });
+    renderTrackTable(tbody, state.searchResults || [], 'search', {
+      showYouTubeMusic: true,
+      emptyMessage: 'Nenhum resultado encontrado.'
+    });
   }
 
   // -------------------- LOCAL FILES --------------------
@@ -2120,7 +2148,10 @@
       const mixed = interleave([audius, archive, youtube]);
       state.searchResults = mixed;
       const tbody = document.getElementById('searchListBody');
-      renderTrackTable(tbody, mixed, 'search', { emptyMessage: `Nenhum resultado para "${q}".` });
+      renderTrackTable(tbody, mixed, 'search', {
+        showYouTubeMusic: true,
+        emptyMessage: `Nenhum resultado para "${q}".`
+      });
       syncPlayingUI();
 
       if (mixed.length === 0) {
@@ -2163,7 +2194,7 @@
     const txt = cta.querySelector('.yt-cta-text');
     if (txt) {
       txt.textContent = hasAuth
-        ? 'A busca acima usa só os Art Tracks oficiais do YouTube Music (capa do álbum + áudio, tocando no mini player) — nenhum clipe/vídeo aparece aqui. Para ver vídeos, abra a aba YouTube.'
+        ? 'A busca acima inclui todo o catálogo de música do YouTube: Art Tracks oficiais primeiro e depois clipes/vídeos musicais. A reprodução é sempre no player oficial visível (mini player). Para ouvir só o áudio com capa, use “Ouvir no YouTube Music”; para o vídeo grande, abra a aba YouTube.'
         : 'Quer procurar no catálogo completo do YouTube? O player é o oficial e o vídeo toca inteiro.';
     }
     if (btn) {
@@ -2426,6 +2457,12 @@
     bindTableEvents(localList);
     if (offlineList) bindTableEvents(offlineList);
     searchResults.addEventListener('click', async (e) => {
+      const ytMusicBtn = e.target.closest('[data-ytmusic-id]');
+      if (ytMusicBtn) {
+        e.stopPropagation();
+        openYouTubeMusicTrack(ytMusicBtn.getAttribute('data-ytmusic-id'));
+        return;
+      }
       const likeBtn = e.target.closest('[data-like-id]');
       if (likeBtn) { e.stopPropagation(); toggleLikeById(likeBtn.getAttribute('data-like-id')); return; }
       const dlBtn = e.target.closest('[data-download-id]');

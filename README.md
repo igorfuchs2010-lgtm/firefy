@@ -14,9 +14,9 @@ Player de música desktop/web (HTML/CSS/JS) com tema visual inspirado em **FIRES
 - **Audius** (tendências + busca)
 - **Internet Archive** (busca + destaques de áudio musical)
 - **Busca unificada** misturando Audius, Internet Archive e **músicas do catálogo do YouTube Music** (quando há chave ou conta Google).
-  - No **buscador**, o YouTube entra **só com Art Tracks oficiais** (canal "Artista - Topic", capa do álbum + áudio) — nenhum clipe/vídeo aparece na busca nem na reprodução: o player oficial toca no **mini player 200×200** mostrando apenas a capa estática. Título/artista são limpos e o selo é **YouTube Music**.
-  - Se a busca não tiver Art Track oficial, o buscador simplesmente não mostra faixa do YouTube (Audius e Internet Archive continuam); buscador e YouTube seguem sendo o mesmo catálogo de música, com os clipes ficando só na aba YouTube.
-  - **Não é possível esconder o player** nem tocar o áudio de um vídeo do YouTube sem o vídeo aparecer: isso viola os termos do YouTube. Por isso o buscador só usa Art Tracks (que já são capa + áudio).
+  - No **buscador**, o YouTube entra com **todo o catálogo de música** (categoria Música, só o que o player oficial consegue tocar): os **Art Tracks oficiais** (canal "Artista - Topic", capa do álbum + áudio) aparecem primeiro e, em seguida, os demais **clipes/vídeos musicais**. Título/artista são limpos e todos usam a thumbnail como capa na lista; o selo é **YouTube Music**.
+  - A reprodução continua sempre no **player oficial visível** do YouTube, no **mini player 200×200** na Busca — o Firefy **não esconde o vídeo nem separa o áudio**. **Não é possível** cobrir/esconder o player para tocar só o som: isso viola os termos do YouTube.
+  - Cada faixa do YouTube na **Buscar** tem o botão **Ouvir no YouTube Music** (ícone de nota): ele abre `music.youtube.com/watch?v=…` no navegador do sistema, onde a mesma música toca em **áudio com capa, sem clipe**. É o serviço oficial de música do YouTube — nada é escondido, extraído ou bloqueado.
   - A aba **YouTube** permanece inalterada: busca do YouTube comum, vídeos com thumbnail e player grande (salvo se você fixar o mini).
 
 ### YouTube (player oficial)
