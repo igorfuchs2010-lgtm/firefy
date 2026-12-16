@@ -712,6 +712,89 @@
     };
   }
 
+  function ytSearchTokens(text) {
+    return String(text || '')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2);
+  }
+
+  // A busca geral do YouTube costuma enterrar os Art Tracks oficiais (ex.:
+  // "kda firestarter" não traz o FIRESTARTER do canal K/DA - Topic, só clipes).
+  // Se um canal "Artista - Topic" apareceu nos resultados mas nenhuma faixa
+  // dele casa com o termo buscado, procuramos essa faixa dentro do canal.
+  async function searchTopicChannelForQuery(query, rawItems, topicTracks, seen) {
+    const channels = new Map();
+    for (const item of rawItems || []) {
+      const sn = item && item.snippet;
+      if (!sn || !sn.channelId || !ytIsTopicChannel(sn.channelTitle)) continue;
+      const cur = channels.get(sn.channelId) || { id: sn.channelId, title: sn.channelTitle, count: 0 };
+      cur.count++;
+      channels.set(sn.channelId, cur);
+    }
+    if (!channels.size) return [];
+    const channel = Array.from(channels.values()).sort((a, b) => b.count - a.count)[0];
+    const channelName = String(channel.title || '').replace(/\s*[-–—]\s*Topic$/i, '').trim().toLowerCase();
+    // Termos da busca que não são o nome do artista/canal.
+    const channelTokens = new Set(ytSearchTokens(channelName));
+    const terms = ytSearchTokens(query).filter((w) => !channelTokens.has(w));
+    if (!terms.length) return [];
+    const titleHasTerm = (title) => {
+      const tokens = new Set(ytSearchTokens(title));
+      return terms.some((w) => tokens.has(w));
+    };
+    // Os Art Tracks desse mesmo canal que já vieram na busca geral já casam?
+    // Então não gasta outra pesquisa.
+    const sameChannelTracks = topicTracks.filter((t) => String(t.artist || '').trim().toLowerCase() === channelName);
+    if (sameChannelTracks.some((t) => titleHasTerm(t.title))) return [];
+
+    let found;
+    try {
+      found = await ytApiGet('search', {
+        part: 'snippet',
+        type: 'video',
+        videoEmbeddable: 'true',
+        maxResults: '10',
+        channelId: channel.id,
+        q: query
+      }, { units: YT_SEARCH_UNITS });
+    } catch (err) {
+      console.warn('Busca no canal Topic falhou:', err);
+      return [];
+    }
+    const foundIds = (found.items || []).map((i) => i.id && i.id.videoId).filter(Boolean);
+    if (!foundIds.length) return [];
+    let foundDetails;
+    try {
+      foundDetails = await ytApiGet('videos', {
+        part: 'snippet,contentDetails',
+        id: foundIds.join(','),
+        maxResults: '10'
+      }, { units: YT_DETAILS_UNITS });
+    } catch (err) {
+      console.warn('Detalhes dos Art Tracks falharam:', err);
+      return [];
+    }
+    const byId = new Map((foundDetails.items || []).map((v) => [v.id, v]));
+    const out = [];
+    const addedKeys = new Set();
+    for (const id of foundIds) {
+      const t = normalizeYouTubeVideo(byId.get(id));
+      if (!t || seen.has(t.ytId) || !ytIsTopicChannel(t.artist)) continue;
+      const song = ytSongFromVideo(t);
+      if (!titleHasTerm(song.title)) continue;
+      const songKey = (song.title + '|' + song.artist).toLowerCase();
+      if (addedKeys.has(songKey)) continue;
+      addedKeys.add(songKey);
+      seen.add(song.ytId);
+      out.push(song);
+      if (out.length >= 4) break;
+    }
+    return out;
+  }
+
   async function searchYouTubeMusic(query) {
     // Busca ampla na categoria Música: traz Art Tracks oficiais e também
     // clipes/vídeos musicais (só o que o player oficial consegue tocar).
@@ -742,8 +825,16 @@
       if (song.ytTopic) topicTracks.push(song);
       else otherTracks.push(song);
     }
+    // Completa com o Art Track oficial do artista (capa do álbum + áudio) se a
+    // busca geral só trouxe clipes dele (ex.: "kda firestarter").
+    let extraTopic = [];
+    try {
+      extraTopic = await searchTopicChannelForQuery(query, data.items || [], topicTracks, seen);
+    } catch (err) {
+      console.warn('Não foi possível completar os Art Tracks:', err);
+    }
     // Art Tracks oficiais (capa do álbum + áudio) primeiro; depois os clipes.
-    return topicTracks.concat(otherTracks);
+    return extraTopic.concat(topicTracks, otherTracks);
   }
 
   // -------------------- CAPA DO ÁLBUM (clipes/vídeos no buscador) --------------------
@@ -751,7 +842,7 @@
   // uploads, buscamos a capa da música no catálogo público do Deezer via JSONP
   // (sem chave e sem CORS) e substituímos a thumbnail do vídeo na lista da Busca.
   // Tudo fica em cache local; se a busca falhar, a thumbnail do vídeo é mantida.
-  const ALBUM_ART_LS = 'firefy_album_art_v1';
+  const ALBUM_ART_LS = 'firefy_album_art_v2';
   let albumArtCache = null;
   let albumArtJsonpSeq = 0;
   let albumArtRun = 0;
@@ -809,8 +900,16 @@
       .replace(/\s+/g, ' ').trim();
     simple = simple.replace(/^["'“”]+|["'“”]+$/g, '').trim();
     add(simple);
-    if (/\s[-–—]\s/.test(simple)) {
-      const parts = simple.split(/\s[-–—]\s/).filter(Boolean);
+    // Sem créditos de participação ("ft. ...", "feat. ...") e sem "Official ..."
+    // no final: costuma ser o que o catálogo do Deezer indexa.
+    let clean = simple
+      .replace(/\s+(?:ft\.?|feat\.?|featuring)\s+.*$/i, ' ')
+      .replace(/\s+(?:official\s+)?(?:music\s+)?(?:video|audio|lyric(?:s)?\s+video|lyrics|clipe\s+oficial|v[ií]deo\s+oficial|audio\s+oficial)\s*$/i, ' ')
+      .replace(/\s+/g, ' ').trim();
+    clean = clean.replace(/^["'“”]+|["'“”]+$/g, '').trim();
+    add(clean);
+    if (/\s[-–—]\s/.test(clean)) {
+      const parts = clean.split(/\s[-–—]\s/).filter(Boolean);
       if (parts.length >= 2) {
         add(parts.slice(0, 2).join(' - '));
         add(parts[parts.length - 1]);

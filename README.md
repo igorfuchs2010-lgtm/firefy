@@ -14,7 +14,8 @@ Player de música desktop/web (HTML/CSS/JS) com tema visual inspirado em **FIRES
 - **Audius** (tendências + busca)
 - **Internet Archive** (busca + destaques de áudio musical)
 - **Busca unificada** misturando Audius, Internet Archive e **músicas do catálogo do YouTube Music** (quando há chave ou conta Google).
-  - No **buscador**, o YouTube entra com **todo o catálogo de música** (categoria Música, só o que o player oficial consegue tocar): os **Art Tracks oficiais** (canal "Artista - Topic", capa do álbum + áudio) aparecem primeiro e, em seguida, os demais **clipes/vídeos musicais**. Título/artista são limpos e o selo é **YouTube Music**. Nos Art Tracks a capa é a do álbum (vem do próprio YouTube); nos **clipes/vídeos**, o Firefy busca a **capa do álbum** no catálogo público do Deezer (sem chave, via JSONP) e substitui a thumbnail do vídeo na lista — com cache local e mantendo a thumbnail como reserva se não encontrar.
+  - No **buscador**, o YouTube entra com **todo o catálogo de música** (categoria Música, só o que o player oficial consegue tocar): os **Art Tracks oficiais** (canal "Artista - Topic", capa do álbum + áudio) aparecem primeiro e, em seguida, os demais **clipes/vídeos musicais**. Título/artista são limpos e o selo é **YouTube Music**. Nos Art Tracks a capa é a do álbum (vem do próprio YouTube); nos **clipes/vídeos**, o Firefy busca a **capa do álbum** no catálogo público do Deezer (sem chave, via JSONP) e substitui a thumbnail do vídeo na lista — com cache local e mantendo a thumbnail como reserva se não encontrar. A consulta ao Deezer ignora parênteses/colchetes, hashtags, créditos "ft./feat." e sufixos como "Official Video/Audio" para achar a capa mesmo quando o título do vídeo é longo (ex.: o clipe oficial de "K/DA - FIRESTARTER ft. ..." recebe a capa de FIRESTARTER).
+  - A busca geral do YouTube costuma esconder os Art Tracks oficiais atrás de clipes/reactions. Se um canal **"Artista - Topic"** aparece nos resultados mas nenhuma faixa dele casa com o termo buscado, o Firefy faz uma busca extra **dentro desse canal** e põe o Art Track oficial (capa do álbum + áudio) no topo — ex.: "kda firestarter" passa a mostrar **FIRESTARTER — K/DA** do canal K/DA - Topic antes dos clipes. Isso gasta mais ~101 unidades só quando necessário.
   - A reprodução continua sempre no **player oficial visível** do YouTube, no **mini player 200×200** na Busca — o Firefy **não esconde o vídeo nem separa o áudio**. **Não é possível** cobrir/esconder o player para tocar só o som: isso viola os termos do YouTube.
   - Cada faixa do YouTube na **Buscar** tem o botão **Ouvir no YouTube Music** (ícone de nota): ele abre `music.youtube.com/watch?v=…` no navegador do sistema, onde a mesma música toca em **áudio com capa, sem clipe**. É o serviço oficial de música do YouTube — nada é escondido, extraído ou bloqueado.
   - A aba **YouTube** permanece inalterada: busca do YouTube comum, vídeos com thumbnail e player grande (salvo se você fixar o mini).
@@ -25,7 +26,7 @@ Player de música desktop/web (HTML/CSS/JS) com tema visual inspirado em **FIRES
 - **Busca por texto** usa a *YouTube Data API v3*: título, canal, duração e thumbnail.
 - **Sem chave, com a conta Google**: no app desktop, entrar com Google (a mesma conta do login) já libera a busca — o Google autoriza só leitura do YouTube (`youtube.readonly`). O site publicado não tem login Google, então lá a chave é o caminho.
 - A chave (quando usada) fica **só no seu dispositivo** (`localStorage`) e nunca é publicada no repositório.
-- Cota gratuita do Google: **10.000 unidades/dia**; cada busca custa ~101 (busca + detalhes). O app mostra o gasto estimado do dia e avisa quando está acabando.
+- Cota gratuita do Google: **10.000 unidades/dia**; cada busca custa ~101 (busca + detalhes) e ~202 quando o app também busca o Art Track oficial dentro do canal Topic. O app mostra o gasto estimado do dia e avisa quando está acabando.
 - Controles do Firefy (play/pause, anterior/próxima, barra de progresso, volume) comandam o player do YouTube.
 - O vídeo aparece num **dock fixo** acima da barra do player, sempre visível enquanto toca.
 - **Mini player**: o botão no topo do dock alterna entre o player grande e o menor tamanho que o YouTube permite (**200×200**). A escolha fica salva.
@@ -109,7 +110,7 @@ Coloque o JSON da credencial ao lado do `Firefy.exe` com o nome **`google-client
 3. Vá em **Credenciais → Criar credenciais → Chave de API** e copie a chave (`AIza…`).
 4. No Firefy: aba **YouTube → Chave da API**, cole e salve.
 
-> A cota gratuita é de **10.000 unidades/dia** por projeto. Cada busca por texto custa ~101 unidades (≈98 buscas/dia). Tocar por link custa 1 unidade (ou nada, sem chave).
+> A cota gratuita é de **10.000 unidades/dia** por projeto. Cada busca por texto custa ~101 unidades (≈98 buscas/dia) e ~202 quando o app também completa o Art Track oficial no canal Topic (≈49 buscas/dia). Tocar por link custa 1 unidade (ou nada, sem chave).
 
 ### Chave local do app desktop (`yt-key.local.json`)
 
