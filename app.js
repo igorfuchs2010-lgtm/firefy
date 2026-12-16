@@ -746,6 +746,198 @@
     return topicTracks.concat(otherTracks);
   }
 
+  // -------------------- CAPA DO ÁLBUM (clipes/vídeos no buscador) --------------------
+  // Art Tracks oficiais já vêm com a capa do álbum. Para clipes, lyric videos e
+  // uploads, buscamos a capa da música no catálogo público do Deezer via JSONP
+  // (sem chave e sem CORS) e substituímos a thumbnail do vídeo na lista da Busca.
+  // Tudo fica em cache local; se a busca falhar, a thumbnail do vídeo é mantida.
+  const ALBUM_ART_LS = 'firefy_album_art_v1';
+  let albumArtCache = null;
+  let albumArtJsonpSeq = 0;
+  let albumArtRun = 0;
+
+  function albumArtCacheGet() {
+    if (!albumArtCache || typeof albumArtCache !== 'object') {
+      const saved = loadJSON(ALBUM_ART_LS, {});
+      albumArtCache = (saved && typeof saved === 'object') ? saved : {};
+    }
+    return albumArtCache;
+  }
+
+  function albumArtCacheSet(key, url) {
+    const cache = albumArtCacheGet();
+    cache[key] = url || '';
+    const keys = Object.keys(cache);
+    if (keys.length > 600) {
+      for (const k of keys.slice(0, keys.length - 500)) delete cache[k];
+    }
+    saveJSON(ALBUM_ART_LS, cache);
+  }
+
+  function ytAlbumArtKey(track) {
+    const title = String(track && track.title || '').trim();
+    const artist = String(track && track.artist || '').trim();
+    return (title + '|' + artist).toLowerCase();
+  }
+
+  // Monta até 4 tentativas de busca, da mais específica para a mais simples.
+  function ytAlbumArtQueries(track) {
+    const title = String(track && track.title || '').trim();
+    if (!title) return [];
+    const out = [];
+    const add = (q) => {
+      q = String(q || '').replace(/\s+/g, ' ').trim();
+      if (q && !out.includes(q)) out.push(q);
+    };
+    let primary = title;
+    if (!/\s[-–—]\s/.test(primary)) {
+      // Sem "Artista - Música" no título: usa o canal como artista (tirando VEVO/Topic).
+      const artist = String(track && track.artist || '')
+        .replace(/VEVO$/i, '')
+        .replace(/\s*[-–—]\s*Topic$/i, '')
+        .trim();
+      primary = (primary + (artist ? ' ' + artist : '')).trim();
+    }
+    add(primary);
+    // Versão simplificada: sem parênteses/colchetes, hashtags, emojis comuns e
+    // sem o trecho depois de "|" (comum em lyric videos: "Música | Canal").
+    let simple = primary
+      .replace(/[\(\[][^\)\]]*[\)\]]/g, ' ')
+      .replace(/#[^\s#]+/g, ' ')
+      .replace(/\|.*$/, ' ')
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, ' ')
+      .replace(/\s+/g, ' ').trim();
+    simple = simple.replace(/^["'“”]+|["'“”]+$/g, '').trim();
+    add(simple);
+    if (/\s[-–—]\s/.test(simple)) {
+      const parts = simple.split(/\s[-–—]\s/).filter(Boolean);
+      if (parts.length >= 2) {
+        add(parts.slice(0, 2).join(' - '));
+        add(parts[parts.length - 1]);
+      }
+    }
+    return out.slice(0, 4);
+  }
+
+  // Resolve com a URL da capa, '' quando o Deezer respondeu mas não achou nada,
+  // ou null em falha temporária (rede/timeout) para tentar de novo depois.
+  function deezerCoverLookup(query) {
+    return new Promise((resolve) => {
+      if (!query) { resolve(''); return; }
+      const cb = '__firefyDzCb' + (++albumArtJsonpSeq);
+      const script = document.createElement('script');
+      let done = false;
+      let timer = null;
+      const finish = (result) => {
+        if (done) return;
+        done = true;
+        if (timer) clearTimeout(timer);
+        try { delete window[cb]; } catch { window[cb] = undefined; }
+        if (script.parentNode) script.parentNode.removeChild(script);
+        resolve(result);
+      };
+      timer = setTimeout(() => finish(null), 8000);
+      window[cb] = (data) => {
+        if (!data || data.error) { finish(null); return; }
+        const item = Array.isArray(data.data) ? data.data[0] : null;
+        const album = item && item.album ? item.album : null;
+        const cover = album ? (album.cover_big || album.cover_medium || album.cover_xl || album.cover || '') : '';
+        finish(typeof cover === 'string' ? cover : '');
+      };
+      script.onerror = () => finish(null);
+      script.src = 'https://api.deezer.com/search?q=' + encodeURIComponent(query) +
+        '&limit=1&output=jsonp&callback=' + encodeURIComponent(cb);
+      document.head.appendChild(script);
+    });
+  }
+
+  function applyAlbumArtToTrack(trackId, url) {
+    if (!url || !trackId) return;
+    const update = (t) => {
+      if (t && t.id === trackId && t.ytMusic && t.artwork !== url) t.artwork = url;
+    };
+    (state.searchResults || []).forEach(update);
+    (state.queue || []).forEach(update);
+    if (state.liked) Object.values(state.liked).forEach(update);
+    update(state.current);
+
+    const row = $$('#searchListBody tr[data-track-id]').find(r => r.getAttribute('data-track-id') === trackId);
+    if (row) {
+      const img = row.querySelector('img.track-thumb');
+      if (img && img.getAttribute('src') !== url) {
+        img.src = url;
+        img.style.display = '';
+      }
+    }
+    if (state.current && state.current.id === trackId && state.current.ytMusic) {
+      if (state.mode === 'youtube' && playerCoverImg) {
+        playerCoverImg.src = url;
+        playerCoverImg.classList.add('loaded');
+        playerCoverImg.alt = 'Capa de ' + (state.current.title || '');
+      }
+    }
+  }
+
+  function applyResolvedAlbumArt(key, url) {
+    const targets = (state.searchResults || []).filter(t =>
+      t && t.source === 'YouTube' && t.ytMusic && t.ytId && !t.ytTopic && ytAlbumArtKey(t) === key
+    );
+    for (const t of targets) applyAlbumArtToTrack(t.id, url);
+  }
+
+  // Aplica na hora as capas já guardadas no cache (evita piscar a thumbnail do vídeo).
+  function applyCachedAlbumArt(tracks) {
+    const cache = albumArtCacheGet();
+    for (const t of tracks || []) {
+      if (!t || t.source !== 'YouTube' || !t.ytMusic || !t.ytId || t.ytTopic) continue;
+      const cached = cache[ytAlbumArtKey(t)];
+      if (typeof cached === 'string' && cached) t.artwork = cached;
+    }
+  }
+
+  async function hydrateSearchAlbumArt(tracks) {
+    const run = ++albumArtRun;
+    const cache = albumArtCacheGet();
+    const pending = [];
+    const queued = new Set();
+    for (const t of tracks || []) {
+      if (!t || t.source !== 'YouTube' || !t.ytMusic || !t.ytId || t.ytTopic) continue;
+      const key = ytAlbumArtKey(t);
+      if (!key || queued.has(key)) continue;
+      queued.add(key);
+      if (typeof cache[key] === 'string') {
+        if (cache[key]) applyResolvedAlbumArt(key, cache[key]);
+        continue;
+      }
+      const queries = ytAlbumArtQueries(t);
+      if (queries.length) pending.push({ key, queries });
+    }
+    if (!pending.length) return;
+    let cursor = 0;
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    const worker = async () => {
+      while (cursor < pending.length) {
+        if (run !== albumArtRun) return;
+        const item = pending[cursor++];
+        let url = '';
+        let transient = false;
+        for (const q of item.queries) {
+          if (run !== albumArtRun) return;
+          const res = await deezerCoverLookup(q);
+          await pause(80); // respeita o limite do Deezer (~10 req/s)
+          if (res === null) { transient = true; continue; }
+          if (res) { url = res; break; }
+        }
+        if (!url && transient) continue; // falha temporária: tenta na próxima busca
+        albumArtCacheSet(item.key, url);
+        if (run !== albumArtRun) continue;
+        if (url) applyResolvedAlbumArt(item.key, url);
+      }
+    };
+    const workers = Math.min(3, pending.length);
+    await Promise.all(Array.from({ length: workers }, () => worker()));
+  }
+
   async function fetchYouTubeVideo(id) {
     const data = await ytApiGet('videos', {
       part: 'snippet,contentDetails',
@@ -2147,12 +2339,15 @@
       // Interleave results to mix sources (YouTube por último em cada rodada)
       const mixed = interleave([audius, archive, youtube]);
       state.searchResults = mixed;
+      applyCachedAlbumArt(mixed);
       const tbody = document.getElementById('searchListBody');
       renderTrackTable(tbody, mixed, 'search', {
         showYouTubeMusic: true,
         emptyMessage: `Nenhum resultado para "${q}".`
       });
       syncPlayingUI();
+      // Clipes/vídeos: troca a thumbnail pela capa do álbum assim que encontrar.
+      hydrateSearchAlbumArt(mixed);
 
       if (mixed.length === 0) {
         showToast('Nenhum resultado encontrado.');
