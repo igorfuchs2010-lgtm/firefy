@@ -14,9 +14,10 @@ Player de música desktop/web (HTML/CSS/JS) com tema visual inspirado em **FIRES
 - **Audius** (tendências + busca)
 - **Internet Archive** (busca + destaques de áudio musical)
 - **Busca unificada** misturando Audius, Internet Archive e **músicas do catálogo do YouTube Music** (quando há chave ou conta Google).
-  - No **buscador**, o YouTube entra como **música** (estilo YouTube Music/Spotify): prioriza os **Art Tracks** oficiais (canal "Artista - Topic", capa do álbum + áudio), mostra título/artista limpos, sem thumbnail de vídeo, e usa o selo **YouTube Music**.
-  - Essas músicas tocam no **mini player 200×200** — nos Art Tracks aparece só a capa (imagem estática); quando só existe clipe, o vídeo aparece no mini player, sempre visível (regra do YouTube).
-  - A aba **YouTube** permanece inalterada: busca do YouTube comum, vídeos e player grande (salvo se você fixar o mini).
+  - No **buscador**, o YouTube entra **só com Art Tracks oficiais** (canal "Artista - Topic", capa do álbum + áudio) — nenhum clipe/vídeo aparece na busca nem na reprodução: o player oficial toca no **mini player 200×200** mostrando apenas a capa estática. Título/artista são limpos e o selo é **YouTube Music**.
+  - Se a busca não tiver Art Track oficial, o buscador simplesmente não mostra faixa do YouTube (Audius e Internet Archive continuam); buscador e YouTube seguem sendo o mesmo catálogo de música, com os clipes ficando só na aba YouTube.
+  - **Não é possível esconder o player** nem tocar o áudio de um vídeo do YouTube sem o vídeo aparecer: isso viola os termos do YouTube. Por isso o buscador só usa Art Tracks (que já são capa + áudio).
+  - A aba **YouTube** permanece inalterada: busca do YouTube comum, vídeos com thumbnail e player grande (salvo se você fixar o mini).
 
 ### YouTube (player oficial)
 - Aba própria (**YouTube**) na barra lateral.

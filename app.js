@@ -692,16 +692,6 @@
     return s || raw;
   }
 
-  // 0 = Art Track oficial (Topic), 1 = oficial, 2 = música comum, 3 = ruído (lyrics, cover...)
-  function ytMusicRank(track) {
-    const ch = String(track.artist || '');
-    const ti = String(track.title || '');
-    if (ytIsTopicChannel(ch)) return 0;
-    if (/\b(?:official|oficial)\b/i.test(ti)) return 1;
-    if (/lyrics?|legendado|tradu[cç][aã]o|\bcover\b|karaoke|\b8d\b|slowed|reverb|mashup|playlist|compilation|all\s+(?:songs|music)|top\s*\d+|\d+\s*hours?\b|\bloop\b/i.test(ti + ' ' + ch)) return 3;
-    return 2;
-  }
-
   function ytCleanSongArtist(channel) {
     const raw = String(channel || '').trim();
     const m = raw.match(/^(.*?)\s*[-–—]\s*Topic$/i);
@@ -723,13 +713,14 @@
   }
 
   async function searchYouTubeMusic(query) {
+    // "topic" puxa os Art Tracks oficiais (canais "Artista - Topic") para o topo.
     const data = await ytApiGet('search', {
       part: 'snippet',
       type: 'video',
       videoCategoryId: '10',      // Música
       videoEmbeddable: 'true',    // só o que o player oficial pode tocar
       maxResults: '50',
-      q: query
+      q: query + ' topic'
     }, { units: YT_SEARCH_UNITS });
     const ids = (data.items || []).map((i) => i.id && i.id.videoId).filter(Boolean);
     if (!ids.length) return [];
@@ -739,17 +730,13 @@
       maxResults: '50'
     }, { units: YT_DETAILS_UNITS });
     const byId = new Map((details.items || []).map((v) => [v.id, v]));
-    const tracks = ids.map((id) => normalizeYouTubeVideo(byId.get(id))).filter(Boolean);
-    // Estável: Art Tracks (Topic) primeiro, depois oficiais, comuns e ruído;
-    // dentro de cada grupo mantém a ordem de relevância da busca.
-    const ranked = tracks
-      .map((t, i) => ({ t, i }))
-      .sort((a, b) => (ytMusicRank(a.t) - ytMusicRank(b.t)) || (a.i - b.i))
-      .map((x) => x.t);
-    // Remove vídeos repetidos e entrega só músicas (15)
+    // Só Art Tracks oficiais (canal "Artista - Topic"): são capa do álbum + áudio,
+    // então no buscador nenhum vídeo/clipe aparece. Clipes ficam na aba YouTube.
     const seen = new Set();
     const out = [];
-    for (const t of ranked) {
+    for (const id of ids) {
+      const t = normalizeYouTubeVideo(byId.get(id));
+      if (!t || !ytIsTopicChannel(t.artist)) continue;
       if (seen.has(t.ytId)) continue;
       seen.add(t.ytId);
       out.push(ytSongFromVideo(t));
@@ -950,6 +937,8 @@
     if (!track || !track.ytId) return;
     state.mode = 'youtube';
     state.current = track;
+    const dockLabel = document.querySelector('.yt-dock-label');
+    if (dockLabel) dockLabel.textContent = track.ytMusic ? 'YouTube Music' : 'YouTube';
     playerTitle.textContent = track.title || 'YouTube';
     playerArtist.textContent = track.artist || 'YouTube';
 
@@ -2174,7 +2163,7 @@
     const txt = cta.querySelector('.yt-cta-text');
     if (txt) {
       txt.textContent = hasAuth
-        ? 'A busca acima já inclui músicas do catálogo do YouTube Music (capa + áudio, tocando no mini player). Para ver vídeos, abra a aba YouTube: o player oficial toca em vídeo.'
+        ? 'A busca acima usa só os Art Tracks oficiais do YouTube Music (capa do álbum + áudio, tocando no mini player) — nenhum clipe/vídeo aparece aqui. Para ver vídeos, abra a aba YouTube.'
         : 'Quer procurar no catálogo completo do YouTube? O player é o oficial e o vídeo toca inteiro.';
     }
     if (btn) {
