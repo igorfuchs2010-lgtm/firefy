@@ -712,53 +712,187 @@
     };
   }
 
-  function ytSearchTokens(text) {
+  function ytNormText(text) {
     return String(text || '')
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
+      .toLowerCase();
+  }
+
+  function ytCompactText(text) {
+    return ytNormText(text).replace(/[^a-z0-9]+/g, '');
+  }
+
+  function ytSearchTokens(text) {
+    return ytNormText(text)
       .replace(/[^a-z0-9]+/g, ' ')
       .split(/\s+/)
       .filter((w) => w.length >= 2);
   }
 
-  // A busca geral do YouTube costuma enterrar os Art Tracks oficiais (ex.:
-  // "kda firestarter" não traz o FIRESTARTER do canal K/DA - Topic, só clipes).
-  // Se um canal "Artista - Topic" apareceu nos resultados mas nenhuma faixa
-  // dele casa com o termo buscado, procuramos essa faixa dentro do canal.
-  async function searchTopicChannelForQuery(query, rawItems, topicTracks, seen) {
-    const channels = new Map();
-    for (const item of rawItems || []) {
-      const sn = item && item.snippet;
-      if (!sn || !sn.channelId || !ytIsTopicChannel(sn.channelTitle)) continue;
-      const cur = channels.get(sn.channelId) || { id: sn.channelId, title: sn.channelTitle, count: 0 };
-      cur.count++;
-      channels.set(sn.channelId, cur);
-    }
-    if (!channels.size) return [];
-    const channel = Array.from(channels.values()).sort((a, b) => b.count - a.count)[0];
-    const channelName = String(channel.title || '').replace(/\s*[-–—]\s*Topic$/i, '').trim().toLowerCase();
-    // Termos da busca que não são o nome do artista/canal.
-    const channelTokens = new Set(ytSearchTokens(channelName));
-    const terms = ytSearchTokens(query).filter((w) => !channelTokens.has(w));
-    if (!terms.length) return [];
-    const titleHasTerm = (title) => {
-      const tokens = new Set(ytSearchTokens(title));
-      return terms.some((w) => tokens.has(w));
-    };
-    // Os Art Tracks desse mesmo canal que já vieram na busca geral já casam?
-    // Então não gasta outra pesquisa.
-    const sameChannelTracks = topicTracks.filter((t) => String(t.artist || '').trim().toLowerCase() === channelName);
-    if (sameChannelTracks.some((t) => titleHasTerm(t.title))) return [];
+  const YT_QUERY_STOPWORDS = new Set([
+    'the', 'a', 'an', 'of', 'in', 'on', 'to', 'for', 'and', 'or', 'me', 'my',
+    'de', 'da', 'do', 'di', 'du', 'e', 'o', 'em', 'com', 'um', 'uma', 'feat', 'ft'
+  ]);
 
+  function ytQueryTerms(query) {
+    const all = ytSearchTokens(query);
+    const sig = all.filter((w) => !YT_QUERY_STOPWORDS.has(w));
+    return sig.length ? sig : all;
+  }
+
+  // Quantos termos da busca aparecem no texto (título + artista). Também aceita
+  // o termo "colado" contra o texto sem separadores: "popstars" casa com "POP/STARS".
+  function ytMatchTerms(text, terms) {
+    const tokens = ytSearchTokens(text);
+    const tokenSet = new Set(tokens);
+    const compact = ytCompactText(text);
+    let matched = 0;
+    for (const t of terms || []) {
+      if (tokenSet.has(t) || (t.length >= 3 && compact.includes(t))) matched++;
+    }
+    return { matched, full: !!terms && terms.length > 0 && matched === terms.length };
+  }
+
+  // Cache (local) do ID do canal "Artista - Topic" resolvido para cada artista.
+  const YT_TOPIC_CH_LS = 'firefy_yt_topic_channels_v1';
+  let ytTopicChannelCache = null;
+
+  function ytTopicChannelCacheGet() {
+    if (!ytTopicChannelCache || typeof ytTopicChannelCache !== 'object') {
+      const saved = loadJSON(YT_TOPIC_CH_LS, {});
+      ytTopicChannelCache = (saved && typeof saved === 'object') ? saved : {};
+    }
+    return ytTopicChannelCache;
+  }
+
+  function ytTopicChannelCacheSet(key, id) {
+    if (!key || !id) return;
+    const cache = ytTopicChannelCacheGet();
+    cache[key] = id;
+    const keys = Object.keys(cache);
+    if (keys.length > 300) {
+      for (const k of keys.slice(0, keys.length - 250)) delete cache[k];
+    }
+    saveJSON(YT_TOPIC_CH_LS, cache);
+  }
+
+  // Consulta pública de metadados no Deezer via JSONP (sem chave e sem CORS).
+  // Usada para descobrir o Artista/Música canônicos de uma busca quando o
+  // YouTube não devolve o Art Track oficial.
+  let ytDeezerJsonpSeq = 0;
+
+  function ytDeezerSearchJsonp(query, limit) {
+    return new Promise((resolve) => {
+      if (!query) { resolve(null); return; }
+      const cb = '__firefyYtDzCb' + (++ytDeezerJsonpSeq);
+      const script = document.createElement('script');
+      let done = false;
+      let timer = null;
+      const finish = (result) => {
+        if (done) return;
+        done = true;
+        if (timer) clearTimeout(timer);
+        try { delete window[cb]; } catch { window[cb] = undefined; }
+        if (script.parentNode) script.parentNode.removeChild(script);
+        resolve(result);
+      };
+      timer = setTimeout(() => finish(null), 8000);
+      window[cb] = (data) => {
+        if (!data || data.error || !Array.isArray(data.data)) { finish(null); return; }
+        finish(data.data);
+      };
+      script.onerror = () => finish(null);
+      script.src = 'https://api.deezer.com/search?q=' + encodeURIComponent(query) +
+        '&limit=' + (limit || 1) + '&output=jsonp&callback=' + encodeURIComponent(cb);
+      document.head.appendChild(script);
+    });
+  }
+
+  const ytDeezerCanonicalMemo = new Map();
+
+  // Tira palavras que atrapalham o catálogo ("letra", "lyrics", "legendado"...).
+  function ytSimplifyQueryForCatalog(query) {
+    const raw = String(query || '').trim();
+    const cleaned = raw
+      .replace(/\b(?:lyrics?|letra|legendado|tradu[cç][aã]o|trad[uú]cao|ouvir|tocar|quero|play|song|music|m[uú]sica|musica|v[ií]deo|video|clipe|official|oficial|audio|[aá]udio|hq|hd|4k|8k|full)\b/gi, ' ')
+      .replace(/\s+/g, ' ').trim();
+    return cleaned && cleaned.toLowerCase() !== raw.toLowerCase() ? cleaned : '';
+  }
+
+  async function ytDeezerCanonicalTrack(query) {
+    const key = ytNormText(query).replace(/\s+/g, ' ').trim();
+    if (!key) return null;
+    if (!ytDeezerCanonicalMemo.has(key)) {
+      ytDeezerCanonicalMemo.set(key, (async () => {
+        let items = await ytDeezerSearchJsonp(query, 1);
+        let it = items && items[0];
+        if (!it || !it.title || !it.artist || !it.artist.name) {
+          const simple = ytSimplifyQueryForCatalog(query);
+          if (simple) {
+            items = await ytDeezerSearchJsonp(simple, 1);
+            it = items && items[0];
+          }
+        }
+        if (!it || !it.title || !it.artist || !it.artist.name) return null;
+        return { title: String(it.title).trim(), artist: String(it.artist.name).trim() };
+      })());
+    }
+    return ytDeezerCanonicalMemo.get(key);
+  }
+
+  // Descobre o canal "Artista - Topic" oficial (pesquisa por canal custa 100
+  // unidades; o ID fica em cache local por artista).
+  async function ytResolveTopicChannelId(artist) {
+    const artistKey = ytCompactText(artist);
+    if (!artistKey) return '';
+    const cache = ytTopicChannelCacheGet();
+    if (cache[artistKey]) return cache[artistKey];
+    let data;
+    try {
+      data = await ytApiGet('search', {
+        part: 'snippet',
+        type: 'channel',
+        maxResults: '5',
+        q: `${artist} - Topic`
+      }, { units: YT_SEARCH_UNITS });
+    } catch (err) {
+      console.warn('Busca do canal Topic falhou:', err);
+      return '';
+    }
+    const items = data.items || [];
+    let pick = '';
+    for (const it of items) {
+      const sn = it.snippet || {};
+      const id = it.id && it.id.channelId;
+      if (!id || !ytIsTopicChannel(sn.title)) continue;
+      const core = String(sn.title || '').replace(/\s*[-–—]\s*Topic\s*$/i, '');
+      if (ytCompactText(core) === artistKey) { pick = id; break; }
+    }
+    if (!pick) {
+      for (const it of items) {
+        const sn = it.snippet || {};
+        const id = it.id && it.id.channelId;
+        if (!id || !ytIsTopicChannel(sn.title)) continue;
+        const core = ytCompactText(String(sn.title || '').replace(/\s*[-–—]\s*Topic\s*$/i, ''));
+        if (core && (core.includes(artistKey) || artistKey.includes(core))) { pick = id; break; }
+      }
+    }
+    if (pick) ytTopicChannelCacheSet(artistKey, pick);
+    return pick;
+  }
+
+  // Busca dentro de um canal Topic e devolve os Art Tracks que casam com o
+  // título canônico (preferência) ou com os termos da busca.
+  async function ytSearchTopicChannelTracks(channelId, searchQuery, queryTerms, canonicalTitle, seen) {
     let found;
     try {
       found = await ytApiGet('search', {
         part: 'snippet',
         type: 'video',
         videoEmbeddable: 'true',
-        maxResults: '10',
-        channelId: channel.id,
-        q: query
+        maxResults: '8',
+        channelId,
+        q: searchQuery
       }, { units: YT_SEARCH_UNITS });
     } catch (err) {
       console.warn('Busca no canal Topic falhou:', err);
@@ -766,38 +900,128 @@
     }
     const foundIds = (found.items || []).map((i) => i.id && i.id.videoId).filter(Boolean);
     if (!foundIds.length) return [];
-    let foundDetails;
+    let details;
     try {
-      foundDetails = await ytApiGet('videos', {
+      details = await ytApiGet('videos', {
         part: 'snippet,contentDetails',
         id: foundIds.join(','),
-        maxResults: '10'
+        maxResults: '8'
       }, { units: YT_DETAILS_UNITS });
     } catch (err) {
       console.warn('Detalhes dos Art Tracks falharam:', err);
       return [];
     }
-    const byId = new Map((foundDetails.items || []).map((v) => [v.id, v]));
-    const out = [];
-    const addedKeys = new Set();
+    const byId = new Map((details.items || []).map((v) => [v.id, v]));
+    const exact = [];
+    const byTerms = [];
+    const prefix = [];
+    const canonicalCompact = canonicalTitle ? ytCompactText(canonicalTitle) : '';
     for (const id of foundIds) {
       const t = normalizeYouTubeVideo(byId.get(id));
-      if (!t || seen.has(t.ytId) || !ytIsTopicChannel(t.artist)) continue;
+      if (!t || !ytIsTopicChannel(t.artist)) continue;
       const song = ytSongFromVideo(t);
-      if (!titleHasTerm(song.title)) continue;
-      const songKey = (song.title + '|' + song.artist).toLowerCase();
+      const songCompact = ytCompactText(song.title);
+      if (canonicalCompact && songCompact) {
+        if (songCompact === canonicalCompact) { exact.push(song); continue; }
+        if (songCompact.startsWith(canonicalCompact) || canonicalCompact.startsWith(songCompact)) { prefix.push(song); continue; }
+      }
+      if (queryTerms && queryTerms.length) {
+        const info = ytMatchTerms(song.title + ' ' + song.artist, queryTerms);
+        if (info.full) byTerms.push(song);
+      }
+    }
+    const pool = exact.length ? exact : (byTerms.length ? byTerms : prefix);
+    const out = [];
+    const addedKeys = new Set();
+    for (const song of pool) {
+      if (seen.has(song.ytId)) continue;
+      const songKey = ytCompactText(song.title + '|' + song.artist);
       if (addedKeys.has(songKey)) continue;
       addedKeys.add(songKey);
       seen.add(song.ytId);
       out.push(song);
-      if (out.length >= 4) break;
+      if (out.length >= 3) break;
     }
     return out;
   }
 
+  // Completa a lista com o Art Track oficial (capa do álbum + áudio) quando a
+  // busca geral do YouTube só trouxe clipes/vídeos ou faixas não relacionadas.
+  async function ytCompleteOfficialArtTracks(query, queryTerms, channels, rawSongs) {
+    const seen = new Set(rawSongs.map((s) => s.ytId));
+    const extra = [];
+    const tried = new Set();
+    const rawHasFullArt = rawSongs.some((s) => s.ytTopic && ytMatchTerms(s.title + ' ' + s.artist, queryTerms).full);
+
+    let canonicalLoaded = false;
+    let canonical = null;
+    const loadCanonical = async () => {
+      if (!canonicalLoaded) {
+        canonicalLoaded = true;
+        try { canonical = await ytDeezerCanonicalTrack(query); } catch { canonical = null; }
+      }
+      return canonical;
+    };
+
+    const searchInChannel = async (channelId) => {
+      if (!channelId || tried.has(channelId)) return [];
+      tried.add(channelId);
+      const canon = await loadCanonical();
+      const canonQuery = canon && canon.title ? `${canon.title} ${canon.artist}`.trim() : '';
+      const canonTitle = canon && canon.title ? canon.title : '';
+      let found = await ytSearchTopicChannelTracks(channelId, canonQuery || query, queryTerms, canonTitle, seen);
+      if (!found.length && canonQuery && canonQuery.toLowerCase() !== String(query).trim().toLowerCase()) {
+        // Se o título canônico não achou, tenta a busca original do usuário.
+        found = await ytSearchTopicChannelTracks(channelId, query, queryTerms, '', seen);
+      }
+      return found;
+    };
+
+    // 1) Canal "Artista - Topic" que já apareceu na busca geral e combina com
+    // o termo buscado (ex.: K/DA - Topic em "kda popstars").
+    const candidates = Array.from(channels.values())
+      .filter((ch) => ch.nameMatched > 0 && !ch.hasFull)
+      .sort((a, b) => (b.nameMatched - a.nameMatched) || (b.count - a.count) || (a.first - b.first));
+    for (const ch of candidates) {
+      const found = await searchInChannel(ch.id);
+      if (found.length) { extra.push(...found); return extra; }
+    }
+    if (rawHasFullArt) return extra;
+
+    // 2) Nenhum canal Topic útil na busca geral (ex.: "the weeknd blinding
+    // lights"): descobre Artista/Música no Deezer e busca no canal Topic oficial.
+    const canon = await loadCanonical();
+    if (!canon || !canon.artist) return extra;
+    // Segurança: só tenta o canal se o resultado do Deezer tem alguma relação
+    // com o que foi digitado (evita puxar Art Track aleatório em busca sem sentido).
+    if (ytMatchTerms(canon.title + ' ' + canon.artist, queryTerms).matched === 0) return extra;
+    const channelId = await ytResolveTopicChannelId(canon.artist);
+    if (!channelId) return extra;
+    const found = await searchInChannel(channelId);
+    if (found.length) extra.push(...found);
+    return extra;
+  }
+
+  // Ordena os resultados: Art Tracks oficiais encontrados à parte primeiro;
+  // depois Art Tracks que casam com a busca; clipes que casam; demais faixas.
+  function ytRankSearchSongs(rawSongs, extraTracks, queryTerms) {
+    const entries = [];
+    let idx = 0;
+    for (const s of extraTracks || []) entries.push({ s, tier: 0, idx: idx++ });
+    for (const s of rawSongs) {
+      const info = ytMatchTerms(s.title + ' ' + s.artist, queryTerms);
+      let tier;
+      if (s.ytTopic) tier = info.full ? 1 : (info.matched > 0 ? 3 : 5);
+      else tier = info.full ? 2 : (info.matched > 0 ? 4 : 6);
+      entries.push({ s, tier, idx: idx++ });
+    }
+    entries.sort((a, b) => (a.tier - b.tier) || (a.idx - b.idx));
+    return entries.map((e) => e.s);
+  }
+
   async function searchYouTubeMusic(query) {
     // Busca ampla na categoria Música: traz Art Tracks oficiais e também
-    // clipes/vídeos musicais (só o que o player oficial consegue tocar).
+    // clipes/vídeos musicais (só o que o player oficial pode tocar).
     const data = await ytApiGet('search', {
       part: 'snippet',
       type: 'video',
@@ -806,7 +1030,8 @@
       maxResults: '50',
       q: query
     }, { units: YT_SEARCH_UNITS });
-    const ids = (data.items || []).map((i) => i.id && i.id.videoId).filter(Boolean);
+    const rawItems = data.items || [];
+    const ids = rawItems.map((i) => i.id && i.id.videoId).filter(Boolean);
     if (!ids.length) return [];
     const details = await ytApiGet('videos', {
       part: 'snippet,contentDetails',
@@ -814,27 +1039,45 @@
       maxResults: '50'
     }, { units: YT_DETAILS_UNITS });
     const byId = new Map((details.items || []).map((v) => [v.id, v]));
+    const queryTerms = ytQueryTerms(query);
     const seen = new Set();
-    const topicTracks = [];
-    const otherTracks = [];
+    const rawSongs = [];
     for (const id of ids) {
       const t = normalizeYouTubeVideo(byId.get(id));
       if (!t || seen.has(t.ytId)) continue;
       seen.add(t.ytId);
-      const song = ytSongFromVideo(t);
-      if (song.ytTopic) topicTracks.push(song);
-      else otherTracks.push(song);
+      rawSongs.push(ytSongFromVideo(t));
     }
-    // Completa com o Art Track oficial do artista (capa do álbum + áudio) se a
-    // busca geral só trouxe clipes dele (ex.: "kda firestarter").
-    let extraTopic = [];
+    const videoChannel = new Map();
+    const channels = new Map();
+    rawItems.forEach((item, index) => {
+      const sn = item.snippet || {};
+      const vid = item.id && item.id.videoId;
+      if (!vid || !sn.channelId || !ytIsTopicChannel(sn.channelTitle)) return;
+      videoChannel.set(vid, sn.channelId);
+      const cur = channels.get(sn.channelId) || {
+        id: sn.channelId, title: sn.channelTitle, count: 0, first: index, hasFull: false, nameMatched: 0
+      };
+      cur.count++;
+      channels.set(sn.channelId, cur);
+    });
+    for (const ch of channels.values()) {
+      const core = String(ch.title || '').replace(/\s*[-–—]\s*Topic\s*$/i, '');
+      ch.nameMatched = ytMatchTerms(core, queryTerms).matched;
+    }
+    for (const s of rawSongs) {
+      if (!s.ytTopic) continue;
+      const ch = channels.get(videoChannel.get(s.ytId));
+      if (ch && ytMatchTerms(s.title + ' ' + s.artist, queryTerms).full) ch.hasFull = true;
+    }
+
+    let extraTracks = [];
     try {
-      extraTopic = await searchTopicChannelForQuery(query, data.items || [], topicTracks, seen);
+      extraTracks = await ytCompleteOfficialArtTracks(query, queryTerms, channels, rawSongs);
     } catch (err) {
       console.warn('Não foi possível completar os Art Tracks:', err);
     }
-    // Art Tracks oficiais (capa do álbum + áudio) primeiro; depois os clipes.
-    return extraTopic.concat(topicTracks, otherTracks);
+    return ytRankSearchSongs(rawSongs, extraTracks, queryTerms);
   }
 
   // -------------------- CAPA DO ÁLBUM (clipes/vídeos no buscador) --------------------
@@ -842,7 +1085,7 @@
   // uploads, buscamos a capa da música no catálogo público do Deezer via JSONP
   // (sem chave e sem CORS) e substituímos a thumbnail do vídeo na lista da Busca.
   // Tudo fica em cache local; se a busca falhar, a thumbnail do vídeo é mantida.
-  const ALBUM_ART_LS = 'firefy_album_art_v2';
+  const ALBUM_ART_LS = 'firefy_album_art_v3';
   let albumArtCache = null;
   let albumArtJsonpSeq = 0;
   let albumArtRun = 0;
@@ -881,33 +1124,43 @@
       if (q && !out.includes(q)) out.push(q);
     };
     let primary = title;
+    let artistSuffix = '';
     if (!/\s[-–—]\s/.test(primary)) {
       // Sem "Artista - Música" no título: usa o canal como artista (tirando VEVO/Topic).
       const artist = String(track && track.artist || '')
         .replace(/VEVO$/i, '')
         .replace(/\s*[-–—]\s*Topic$/i, '')
         .trim();
+      artistSuffix = artist;
       primary = (primary + (artist ? ' ' + artist : '')).trim();
     }
     add(primary);
-    // Versão simplificada: sem parênteses/colchetes, hashtags, emojis comuns e
-    // sem o trecho depois de "|" (comum em lyric videos: "Música | Canal").
-    let simple = primary
+    // Versão simplificada: sem parênteses/colchetes, hashtags, aspas, emojis
+    // comuns e sem o trecho depois de "|" (comum em lyric videos: "Música | Canal").
+    const simplify = (s) => String(s || '')
       .replace(/[\(\[][^\)\]]*[\)\]]/g, ' ')
       .replace(/#[^\s#]+/g, ' ')
       .replace(/\|.*$/, ' ')
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, ' ')
+      .replace(/["'“”‘’]/g, ' ')
       .replace(/\s+/g, ' ').trim();
-    simple = simple.replace(/^["'“”]+|["'“”]+$/g, '').trim();
-    add(simple);
     // Sem créditos de participação ("ft. ...", "feat. ...") e sem "Official ..."
     // no final: costuma ser o que o catálogo do Deezer indexa.
-    let clean = simple
+    const cleanQuery = (s) => String(s || '')
       .replace(/\s+(?:ft\.?|feat\.?|featuring)\s+.*$/i, ' ')
       .replace(/\s+(?:official\s+)?(?:music\s+)?(?:video|audio|lyric(?:s)?\s+video|lyrics|clipe\s+oficial|v[ií]deo\s+oficial|audio\s+oficial)\s*$/i, ' ')
       .replace(/\s+/g, ' ').trim();
-    clean = clean.replace(/^["'“”]+|["'“”]+$/g, '').trim();
-    add(clean);
+    const simple = simplify(primary);
+    add(simple);
+    add(cleanQuery(simple));
+    if (artistSuffix) {
+      // Título sem o nome do canal anexado (canais de lyric video costumam
+      // atrapalhar a busca no Deezer: "K/DA 'FIRESTARTER' ... ShadowByYoongi").
+      const titleSimple = simplify(title);
+      add(titleSimple);
+      add(cleanQuery(titleSimple));
+    }
+    let clean = cleanQuery(simple);
     if (/\s[-–—]\s/.test(clean)) {
       const parts = clean.split(/\s[-–—]\s/).filter(Boolean);
       if (parts.length >= 2) {
