@@ -144,11 +144,11 @@
   function safeFileName(name) {
     return String(name || 'track').replace(/[\\/:*?"<>|]+/g, '_').trim().slice(0, 120) || 'track';
   }
-  function sourceBadge(source, isLocal) {
+  function sourceBadge(source, isLocal, track) {
     if (isLocal || source === 'Local') return '<span class="source-badge source-local">Local</span>';
     if (source === 'Audius') return '<span class="source-badge source-audius">Audius</span>';
     if (source === 'Internet Archive') return '<span class="source-badge source-archive">Archive</span>';
-    if (source === 'YouTube') return '<span class="source-badge source-youtube">YouTube</span>';
+    if (source === 'YouTube') return `<span class="source-badge source-youtube"${track.ytMusic ? ' title="Música do catálogo do YouTube Music"' : ''}>${track.ytMusic ? 'YouTube Music' : 'YouTube'}</span>`;
     return `<span class="source-badge">${esc(source || 'Online')}</span>`;
   }
 
@@ -648,6 +648,107 @@
     }, { units: YT_DETAILS_UNITS });
     const byId = new Map((details.items || []).map((v) => [v.id, v]));
     return ids.map((id) => normalizeYouTubeVideo(byId.get(id))).filter(Boolean);
+  }
+
+  // -------------------- YOUTUBE MUSIC (catálogo de músicas no buscador) --------------------
+  // O buscador comum usa o catálogo de música do YouTube (mesma YouTube Data API,
+  // categoria Música) e prioriza os "Art Tracks" oficiais (canal "Artista - Topic":
+  // capa do álbum + áudio) — a mesma experiência de música do YouTube Music/Spotify.
+  // A reprodução continua sendo pelo player oficial e visível do YouTube; a aba
+  // YouTube permanece inalterada (vídeo).
+  function ytIsTopicChannel(channel) {
+    return /(?:^|\s)[-–—]\s*Topic\s*$/i.test(String(channel || '').trim());
+  }
+
+  const YT_TITLE_NOISE = [
+    /\s*[\(\[]\s*(?:(?:official|oficial)\s*)?(?:(?:music|música|musica)\s*)?(?:video|videoclipe|clipe|audio|áudio|visualizer|lyrics?|legendado|hd|hq|4k|8k|remaster(?:ed)?(?:\s*\d{4})?)\s*[\)\]]/gi,
+    /\s*\|\s*(?:(?:official|oficial)\s*)?(?:(?:music|música)\s*)?(?:video|audio|visualizer|lyrics?)(?:\s+.*)?$/gi,
+    /\s*[-–—]\s*(?:(?:official|oficial)\s*)?(?:(?:music|música)\s*)?(?:video|videoclipe|clipe|audio|visualizer|lyric(?:\s*video)?s?|legendado)(?:\s+(?:official|oficial))?$/gi,
+    /\b(?:official|oficial)\s+(?:music\s+|música\s+|musica\s+)?(?:video|videoclipe|clipe)\b/gi,
+    /\b(?:official|oficial)\s+(?:audio|áudio|visualizer)\b/gi,
+    /\b(?:music\s+video|lyric\s+video|videoclipe|clipe\s+oficial)\b/gi,
+    /\blyrics?\b/gi,
+    /\blegendado(?:\s*[\/-]\s*tradu[cç][aã]o)?\b/gi,
+    /\btradu[cç][aã]o\b/gi
+  ];
+
+  function ytCleanSongTitle(title) {
+    const raw = String(title || '').trim();
+    let s = raw;
+    for (const re of YT_TITLE_NOISE) s = s.replace(re, ' ');
+    s = s.replace(/\s*[\(\[]\s*[\)\]]/g, ' ')
+      .replace(/\s*[|·]\s*$/g, '')
+      .replace(/^\s*[|·-–—]\s*/g, '')
+      .replace(/\s*[-–—|]\s*[-–—|]\s*/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    return s || raw;
+  }
+
+  // 0 = Art Track oficial (Topic), 1 = oficial, 2 = música comum, 3 = ruído (lyrics, cover...)
+  function ytMusicRank(track) {
+    const ch = String(track.artist || '');
+    const ti = String(track.title || '');
+    if (ytIsTopicChannel(ch)) return 0;
+    if (/\b(?:official|oficial)\b/i.test(ti)) return 1;
+    if (/lyrics?|legendado|tradu[cç][aã]o|\bcover\b|karaoke|\b8d\b|slowed|reverb|mashup|playlist|compilation|all\s+(?:songs|music)|top\s*\d+|\d+\s*hours?\b|\bloop\b/i.test(ti + ' ' + ch)) return 3;
+    return 2;
+  }
+
+  function ytCleanSongArtist(channel) {
+    const raw = String(channel || '').trim();
+    const m = raw.match(/^(.*?)\s*[-–—]\s*Topic$/i);
+    return (m && m[1] ? m[1].trim() : raw) || 'YouTube Music';
+  }
+
+  function ytSongFromVideo(track) {
+    // Cópia só para o buscador: título/artista limpos e sem frame de vídeo.
+    // Art Track (Topic) mantém a capa do álbum, que é imagem estática.
+    const topic = ytIsTopicChannel(track.artist);
+    return {
+      ...track,
+      title: ytCleanSongTitle(track.title),
+      artist: ytCleanSongArtist(track.artist),
+      artwork: topic ? track.artwork : null,
+      ytMusic: true,
+      ytTopic: topic
+    };
+  }
+
+  async function searchYouTubeMusic(query) {
+    const data = await ytApiGet('search', {
+      part: 'snippet',
+      type: 'video',
+      videoCategoryId: '10',      // Música
+      videoEmbeddable: 'true',    // só o que o player oficial pode tocar
+      maxResults: '50',
+      q: query
+    }, { units: YT_SEARCH_UNITS });
+    const ids = (data.items || []).map((i) => i.id && i.id.videoId).filter(Boolean);
+    if (!ids.length) return [];
+    const details = await ytApiGet('videos', {
+      part: 'snippet,contentDetails',
+      id: ids.join(','),
+      maxResults: '50'
+    }, { units: YT_DETAILS_UNITS });
+    const byId = new Map((details.items || []).map((v) => [v.id, v]));
+    const tracks = ids.map((id) => normalizeYouTubeVideo(byId.get(id))).filter(Boolean);
+    // Estável: Art Tracks (Topic) primeiro, depois oficiais, comuns e ruído;
+    // dentro de cada grupo mantém a ordem de relevância da busca.
+    const ranked = tracks
+      .map((t, i) => ({ t, i }))
+      .sort((a, b) => (ytMusicRank(a.t) - ytMusicRank(b.t)) || (a.i - b.i))
+      .map((x) => x.t);
+    // Remove vídeos repetidos e entrega só músicas (15)
+    const seen = new Set();
+    const out = [];
+    for (const t of ranked) {
+      if (seen.has(t.ytId)) continue;
+      seen.add(t.ytId);
+      out.push(ytSongFromVideo(t));
+      if (out.length >= 15) break;
+    }
+    return out;
   }
 
   async function fetchYouTubeVideo(id) {
@@ -1203,7 +1304,7 @@
       ? `<img class="track-thumb" src="${esc(track.artwork)}" alt="" loading="lazy" onerror="this.style.display='none'" />`
       : `<div class="track-thumb-fallback">♫</div>`;
     const safeList = esc(listRefName);
-    const sourceCell = sourceBadge(track.source, track.isLocal);
+    const sourceCell = sourceBadge(track.source, track.isLocal, track);
     const canDownload = track.source !== 'YouTube' && !!(track.downloadUrl || track.streamUrl || track.isLocal || track.source === 'Internet Archive' || track.source === 'Audius');
     const showRemoveLocal = !!(opts.showRemoveLocal && track.isLocal);
     const showRemoveOffline = !!(opts.showRemoveOffline && track.isOffline);
@@ -1976,7 +2077,7 @@
             <th class="col-dur">Duração</th>
           </tr></thead>
           <tbody id="searchListBody">
-            <tr class="empty-row"><td colspan="4">Buscando "${esc(q)}" em Audius, Internet Archive${ytHasSearchAuth() ? ' e YouTube (músicas)' : ''}...</td></tr>
+            <tr class="empty-row"><td colspan="4">Buscando "${esc(q)}" em Audius, Internet Archive${ytHasSearchAuth() ? ' e YouTube Music' : ''}...</td></tr>
           </tbody>
         </table>
       </div>`;
@@ -1985,7 +2086,7 @@
       const [audiusRes, archiveRes, ytRes] = await Promise.allSettled([
         searchAudius(q),
         searchArchive(q),
-        ytHasSearchAuth() ? searchYouTube(q) : Promise.resolve([])
+        ytHasSearchAuth() ? searchYouTubeMusic(q) : Promise.resolve([])
       ]);
       const audius = audiusRes.status === 'fulfilled' ? audiusRes.value : [];
       const archive = archiveRes.status === 'fulfilled' ? archiveRes.value : [];
@@ -2007,7 +2108,7 @@
         const parts = [];
         if (audius.length) parts.push(`Audius: ${audius.length}`);
         if (archive.length) parts.push(`Archive: ${archive.length}`);
-        if (youtube.length) parts.push(`YouTube: ${youtube.length}`);
+        if (youtube.length) parts.push(`YouTube Music: ${youtube.length}`);
         if (ytRes.status === 'rejected' && ytRes.reason && ytRes.reason.code === 'quotaExceeded') parts.push('YouTube: cota diária esgotada');
         if (parts.length) showToast(`Resultados: ${parts.join(' • ')}`);
       }
@@ -2041,7 +2142,7 @@
     const txt = cta.querySelector('.yt-cta-text');
     if (txt) {
       txt.textContent = hasAuth
-        ? 'A busca acima já inclui músicas do YouTube (tocam no mini player). Para ver vídeos, abra a aba YouTube: o player oficial toca em vídeo.'
+        ? 'A busca acima já inclui músicas do catálogo do YouTube Music (capa + áudio, tocando no mini player). Para ver vídeos, abra a aba YouTube: o player oficial toca em vídeo.'
         : 'Quer procurar no catálogo completo do YouTube? O player é o oficial e o vídeo toca inteiro.';
     }
     if (btn) {
