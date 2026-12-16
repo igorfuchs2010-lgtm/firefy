@@ -55,7 +55,8 @@
       ready: false,
       timer: null,
       lastError: null,
-      mini: !!loadJSON(YT_MINI_LS, false)
+      mini: !!loadJSON(YT_MINI_LS, false),
+    miniPref: !!loadJSON(YT_MINI_LS, false)
     },
   };
 
@@ -682,25 +683,24 @@
     const dock = $('ytDock');
     if (!dock) return;
     dock.hidden = !show;
-    if (show) applyYtMini(state.yt.mini);
+    if (show) applyYtMini(state.yt.mini, false);
   }
 
   // Mini player: mantém o player oficial SEMPRE visível, só no menor tamanho
   // permitido pelo YouTube (200×200). O vídeo continua lá — o Firefy não pode
   // esconder o player nem separar áudio e vídeo (termos do YouTube).
-  function applyYtMini(mini) {
+  function applyYtMini(mini, persist = true) {
     const dock = $('ytDock');
-    if (!dock) return;
-    const on = !!mini;
-    state.yt.mini = on;
-    dock.classList.toggle('compact', on);
+    state.yt.mini = !!mini;
+    if (persist) state.yt.miniPref = !!mini;
+    if (dock) dock.classList.toggle('compact', state.yt.mini);
     const btn = $('btnYtMini');
     if (btn) {
-      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      btn.title = on ? 'Player grande' : 'Mini player (tamanho mínimo do YouTube)';
+      btn.setAttribute('aria-pressed', state.yt.mini ? 'true' : 'false');
+      btn.title = state.yt.mini ? 'Player grande' : 'Mini player (tamanho mínimo do YouTube)';
       btn.setAttribute('aria-label', btn.title);
     }
-    saveJSON(YT_MINI_LS, on);
+    if (persist) saveJSON(YT_MINI_LS, state.yt.mini);
   }
 
   function stopYtProgress() {
@@ -949,6 +949,27 @@
     } catch { /* sem arquivo local: segue sem chave */ }
   }
 
+  // Monta uma busca limpa para o YouTube Music (áudio oficial, sem vídeo).
+  function ytMusicQuery(track) {
+    if (!track) return '';
+    let title = String(track.title || '');
+    title = title.split('|')[0];
+    title = title.replace(/\[[^\]]*\]/g, ' ');
+    title = title.replace(/\((?:official|clipe|v[ií]deo|audio|lyrics?|legendado|hd|4k)[^)]*\)/ig, ' ');
+    title = title.replace(/\s+/g, ' ').trim();
+    const artist = String(track.artist || '').replace(/\s*-\s*Topic$/i, '').trim();
+    return (title + ' ' + artist).trim();
+  }
+
+  function openYtMusic() {
+    const q = ytMusicQuery(state.current);
+    if (!q) { showToast('Toque um vídeo do YouTube primeiro.'); return; }
+    const url = 'https://music.youtube.com/search?q=' + encodeURIComponent(q);
+    const w = window.open(url, '_blank', 'noopener');
+    if (!w) { showToast('Abra https://music.youtube.com e busque: ' + q); return; }
+    showToast('Abrindo no YouTube Music — lá a mesma música toca só em áudio.');
+  }
+
   function renderYtKeyStatus() {
     const s = $('ytKeyStatus');
     if (!s) return;
@@ -1041,6 +1062,8 @@
   }
 
   async function playYoutubeById(id) {
+    // Aba YouTube = vídeo: respeita a preferência salva (player grande por padrão).
+    applyYtMini(state.yt.miniPref, false);
     let track = null;
     if (ytHasSearchAuth()) {
       try { track = await fetchYouTubeVideo(id); }
@@ -1953,23 +1976,26 @@
             <th class="col-dur">Duração</th>
           </tr></thead>
           <tbody id="searchListBody">
-            <tr class="empty-row"><td colspan="4">Buscando "${esc(q)}" em Audius e Internet Archive...</td></tr>
+            <tr class="empty-row"><td colspan="4">Buscando "${esc(q)}" em Audius, Internet Archive${ytHasSearchAuth() ? ' e YouTube (músicas)' : ''}...</td></tr>
           </tbody>
         </table>
       </div>`;
 
     try {
-      const [audiusRes, archiveRes] = await Promise.allSettled([
+      const [audiusRes, archiveRes, ytRes] = await Promise.allSettled([
         searchAudius(q),
-        searchArchive(q)
+        searchArchive(q),
+        ytHasSearchAuth() ? searchYouTube(q) : Promise.resolve([])
       ]);
       const audius = audiusRes.status === 'fulfilled' ? audiusRes.value : [];
       const archive = archiveRes.status === 'fulfilled' ? archiveRes.value : [];
+      const youtube = ytRes.status === 'fulfilled' ? ytRes.value : [];
       if (audiusRes.status === 'rejected') console.warn('Audius search error:', audiusRes.reason);
       if (archiveRes.status === 'rejected') console.warn('Archive search error:', archiveRes.reason);
+      if (ytRes.status === 'rejected') console.warn('YouTube search error:', ytRes.reason);
 
-      // Interleave results to mix sources
-      const mixed = interleave([audius, archive]);
+      // Interleave results to mix sources (YouTube por último em cada rodada)
+      const mixed = interleave([audius, archive, youtube]);
       state.searchResults = mixed;
       const tbody = document.getElementById('searchListBody');
       renderTrackTable(tbody, mixed, 'search', { emptyMessage: `Nenhum resultado para "${q}".` });
@@ -1981,6 +2007,8 @@
         const parts = [];
         if (audius.length) parts.push(`Audius: ${audius.length}`);
         if (archive.length) parts.push(`Archive: ${archive.length}`);
+        if (youtube.length) parts.push(`YouTube: ${youtube.length}`);
+        if (ytRes.status === 'rejected' && ytRes.reason && ytRes.reason.code === 'quotaExceeded') parts.push('YouTube: cota diária esgotada');
         if (parts.length) showToast(`Resultados: ${parts.join(' • ')}`);
       }
     } catch (err) {
@@ -2009,9 +2037,16 @@
     if (!q) { cta.hidden = true; return; }
     cta.hidden = false;
     const btn = $('btnYtCta');
+    const hasAuth = ytHasSearchAuth();
+    const txt = cta.querySelector('.yt-cta-text');
+    if (txt) {
+      txt.textContent = hasAuth
+        ? 'A busca acima já inclui músicas do YouTube (tocam no mini player). Para ver vídeos, abra a aba YouTube: o player oficial toca em vídeo.'
+        : 'Quer procurar no catálogo completo do YouTube? O player é o oficial e o vídeo toca inteiro.';
+    }
     if (btn) {
       const short = q.length > 32 ? q.slice(0, 32) + '…' : q;
-      btn.textContent = `Buscar "${short}" no YouTube`;
+      btn.textContent = hasAuth ? `Ver vídeos de "${short}" no YouTube` : `Buscar "${short}" no YouTube`;
     }
   }
 
@@ -2283,7 +2318,12 @@
       if (!row || row.classList.contains('empty-row')) return;
       const index = Number(row.getAttribute('data-index'));
       const list = state.searchResults || [];
-      if (list[index]) playFromList(list, index);
+      if (list[index]) {
+        // No buscador o YouTube toca no mini player (200×200, sempre visível):
+        // é a experiência de música. Na aba YouTube o vídeo abre no player grande.
+        if (list[index].source === 'YouTube') applyYtMini(true, false);
+        playFromList(list, index);
+      }
     });
 
     // YouTube: busca por texto, link, chave da API e player oficial
@@ -2352,6 +2392,8 @@
         if (!row || row.classList.contains('empty-row')) return;
         const index = Number(row.getAttribute('data-index'));
         const list = state.ytResults || [];
+        // Aba YouTube = vídeo: player grande, salvo se você escolheu fixar o mini.
+        if (list[index] && list[index].source === 'YouTube') applyYtMini(state.yt.miniPref, false);
         if (list[index]) playFromList(list, index);
       });
     }
@@ -2359,6 +2401,8 @@
     if (btnYtDockClose) btnYtDockClose.addEventListener('click', () => ytStop(false));
     const btnYtMini = $('btnYtMini');
     if (btnYtMini) btnYtMini.addEventListener('click', () => applyYtMini(!state.yt.mini));
+    const btnYtMusic = $('btnYtMusic');
+    if (btnYtMusic) btnYtMusic.addEventListener('click', openYtMusic);
     const btnYtCta = $('btnYtCta');
     if (btnYtCta) {
       btnYtCta.addEventListener('click', () => {

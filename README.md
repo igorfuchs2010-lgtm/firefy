@@ -13,7 +13,9 @@ Player de música desktop/web (HTML/CSS/JS) com tema visual inspirado em **FIRES
 - **YouTube** (metadados via Data API v3 + reprodução no **player oficial embedado**)
 - **Audius** (tendências + busca)
 - **Internet Archive** (busca + destaques de áudio musical)
-- **Busca unificada** misturando Audius e Archive, com atalho para buscar no YouTube.
+- **Busca unificada** misturando Audius, Internet Archive e **músicas do YouTube** (quando há chave ou conta Google).
+  - No **buscador**, o YouTube entra só com **músicas** (categoria Música da API) e toca no **mini player** 200×200 — clima de música, com o vídeo sempre visível.
+  - Na aba **YouTube**, a busca e o player são de **vídeo**, no player grande (salvo se você fixar o mini).
 
 ### YouTube (player oficial)
 - Aba própria (**YouTube**) na barra lateral.
