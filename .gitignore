@@ -1,5 +1,7 @@
 # Credenciais privadas - NUNCA publicar
 google-client.json
+yt-key.local.json
+*.local.json
 
 # App Windows e binários
 Firefy.exe

@@ -23,6 +23,9 @@
   const YT_KEY_LS = 'firefy_yt_key';
   const YT_QUOTA_LS = 'firefy_yt_quota';
   const YT_MINI_LS = 'firefy_yt_mini';
+  // Chave local opcional para o app desktop (arquivo yt-key.local.json na pasta do app,
+  // ignorado pelo git). Nunca é publicada no site.
+  const YT_LOCAL_OFF_LS = 'firefy_yt_local_off';
   const YT_SEARCH_UNITS = 100;   // custo de search.list
   const YT_DETAILS_UNITS = 1;    // custo de videos.list
   const YT_DAILY_UNITS = 10000;  // cota gratuita padrão do Google
@@ -920,6 +923,32 @@
     el.classList.toggle('warn', left <= 0 || searches <= 5);
   }
 
+  // No app desktop (localhost), se existir yt-key.local.json na pasta do app, usa a
+  // chave de lá automaticamente — o YouTube já abre conectado sem colar nada.
+  // O arquivo é ignorado pelo git e nunca vai para o site publicado.
+  async function loadLocalYtKey() {
+    if (state.ytKey) return;
+    if (loadJSON(YT_LOCAL_OFF_LS, false)) return;
+    if (!/^(localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname)) return;
+    try {
+      const res = await fetch('yt-key.local.json', { cache: 'no-store' });
+      if (!res.ok) return;
+      const txt = (await res.text()).trim();
+      let key = '';
+      if (txt.charAt(0) === '{') {
+        try { key = String((JSON.parse(txt) || {}).key || '').trim(); } catch { key = ''; }
+      } else {
+        key = txt.replace(/^["']|["']$/g, '').trim();
+      }
+      if (/^AIza[0-9A-Za-z_-]{20,}$/.test(key)) {
+        state.ytKey = key;
+        state.ytKeyLocal = true;
+        renderYtKeyStatus();
+        renderYtQuota();
+      }
+    } catch { /* sem arquivo local: segue sem chave */ }
+  }
+
   function renderYtKeyStatus() {
     const s = $('ytKeyStatus');
     if (!s) return;
@@ -944,7 +973,9 @@
     }
 
     if (state.ytKey) {
-      s.textContent = 'Chave salva neste dispositivo. Busca por texto ativa.';
+      s.textContent = state.ytKeyLocal
+        ? 'Chave local do app (yt-key.local.json) ativa — busca por texto liberada.'
+        : 'Chave salva neste dispositivo. Busca por texto ativa.';
       s.classList.add('ok');
     } else if (acc.token) {
       s.textContent = `Busca liberada pela conta Google (${account}), sem chave.`;
@@ -2289,7 +2320,9 @@
         if (!v) { showToast('Cole a chave da API primeiro.'); return; }
         if (!/^AIza[0-9A-Za-z_-]{20,}$/.test(v)) { showToast('Essa chave não parece válida (deve começar com AIza).'); return; }
         state.ytKey = v;
+        state.ytKeyLocal = false;
         saveJSON(YT_KEY_LS, v);
+        saveJSON(YT_LOCAL_OFF_LS, false);
         input.value = '';
         renderYtKeyStatus();
         renderYtQuota();
@@ -2301,7 +2334,9 @@
     if (btnYtKeyClear) {
       btnYtKeyClear.addEventListener('click', () => {
         state.ytKey = '';
+        state.ytKeyLocal = false;
         saveJSON(YT_KEY_LS, '');
+        saveJSON(YT_LOCAL_OFF_LS, true);
         const input = $('ytKeyInput');
         if (input) input.value = '';
         renderYtKeyStatus();
@@ -2665,6 +2700,7 @@
     applyConnectivity();
     renderYtQuota();
     applyYtMini(state.yt.mini);
+    await loadLocalYtKey(); // chave local opcional (só no app desktop)
     await loadLocalLibrary(); // loads persisted local tracks
     await loadOfflineLibrary(); // loads cached offline tracks
     await loadTrending(false);

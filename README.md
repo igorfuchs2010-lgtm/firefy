@@ -100,6 +100,18 @@ Coloque o JSON da credencial ao lado do `Firefy.exe` com o nome **`google-client
 
 > A cota gratuita é de **10.000 unidades/dia** por projeto. Cada busca por texto custa ~101 unidades (≈98 buscas/dia). Tocar por link custa 1 unidade (ou nada, sem chave).
 
+### Chave local do app desktop (`yt-key.local.json`)
+
+Para o `Firefy.exe` já abrir com a busca do YouTube funcionando, coloque um arquivo `yt-key.local.json` na pasta do app (ao lado do `index.html`):
+
+```json
+{ "key": "AIza…sua-chave…" }
+```
+
+- O app lê esse arquivo **só quando roda em `localhost`** (app desktop) e só se você não tiver removido a chave no botão **Remover**.
+- O arquivo está no `.gitignore` (`yt-key.local.json` / `*.local.json`) e **nunca vai para o repositório nem para o site publicado**.
+- No site publicado (GitHub Pages) não existe esse arquivo: a chave é colada uma vez no navegador e fica em `localStorage`.
+
 ### Restringir a chave (recomendado)
 
 A chave vai na URL de cada chamada, então ela nunca é "secreta" de verdade — o que protege sua cota é a **restrição**. Faça em 1 minuto:
