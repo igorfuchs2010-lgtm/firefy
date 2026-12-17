@@ -7,6 +7,10 @@
   <meta name="description" content="Firefy - player de música com vibe FIRESTARTER." />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://i.ytimg.com">
+  <link rel="preconnect" href="https://cdn-images.dzcdn.net">
+  <link rel="dns-prefetch" href="https://www.youtube.com">
+  <link rel="dns-prefetch" href="https://api.deezer.com">
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="icon" href="firefy.ico" />
   <link rel="stylesheet" href="styles.css" />
@@ -239,7 +243,7 @@
             <div class="section-head">
               <div>
                 <h2 class="section-title">Buscar</h2>
-                <p class="section-sub">Músicas no Audius, Internet Archive e em todo o catálogo de música do YouTube (Art Tracks e clipes). Toque para ouvir no mini player oficial; use <strong>Ouvir no YouTube Music</strong> para áudio só com capa — o vídeo grande fica na aba YouTube</p>
+                <p class="section-sub">Músicas no Audius, Internet Archive e em todo o catálogo de música do YouTube (Art Tracks e clipes). Toque para ouvir no player oficial — ajuste em <strong>pequeno</strong>, <strong>médio</strong> ou <strong>tela cheia</strong> no topo do player; use <strong>Ouvir no YouTube Music</strong> para áudio só com capa — o vídeo grande fica na aba YouTube</p>
               </div>
             </div>
             <div class="search-hint" id="searchHint">
@@ -651,8 +655,14 @@
         <button class="yt-dock-close yt-dock-music" id="btnYtMusic" type="button" title="Ouvir só a música no YouTube Music (oficial)" aria-label="Ouvir no YouTube Music">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6Z"/></svg>
         </button>
-        <button class="yt-dock-close" id="btnYtMini" type="button" title="Mini player (tamanho mínimo do YouTube)" aria-label="Mini player" aria-pressed="false">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M5 6.5h14v2H5v-2Zm0 4.5h9v2H5v-2Zm0 4.5h14v2H5v-2Z"/></svg>
+        <button class="yt-dock-close" id="btnYtMini" type="button" title="Tamanho pequeno (200×200)" aria-label="Tamanho pequeno" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+        </button>
+        <button class="yt-dock-close" id="btnYtMed" type="button" title="Tamanho médio" aria-label="Tamanho médio" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M5 7h14v10H5V7Zm2 2v6h10V9H7Z"/></svg>
+        </button>
+        <button class="yt-dock-close" id="btnYtFull" type="button" title="Tela cheia" aria-label="Tela cheia" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M4 4h6v2H6v4H4V4Zm10 0h6v6h-2V6h-4V4ZM4 14h2v4h4v2H4v-6Zm14 0h2v6h-6v-2h4v-4Z"/></svg>
         </button>
         <button class="yt-dock-close" id="btnYtDockClose" type="button" title="Fechar player" aria-label="Fechar player">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4 6.4 5Z"/></svg>

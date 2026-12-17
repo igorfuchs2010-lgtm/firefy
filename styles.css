@@ -1857,3 +1857,38 @@ body.firefy-hosted .welcome-card .account-privacy { color: #7f7773; }
    continua visível — o app não esconde o player nem separa áudio/vídeo. */
 .yt-dock.compact { width: 200px; left: auto; }
 .yt-dock.compact .yt-dock-stage { aspect-ratio: auto; height: 200px; }
+/* No tamanho pequeno o cabeçalho fica só com os botões (sem o rótulo). */
+.yt-dock.compact .yt-dock-label { display: none; }
+.yt-dock.compact .yt-dock-head { justify-content: flex-end; padding-left: 6px; }
+
+/* Tela cheia: o player oficial ocupa a tela inteira (botão no cabeçalho ou
+   botão de tela cheia do próprio YouTube). O cabeçalho fica acessível para sair. */
+.yt-dock:fullscreen,
+.yt-dock.yt-faux-full {
+  inset: 0;
+  left: 0; right: 0; top: 0; bottom: 0;
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+  display: flex;
+  flex-direction: column;
+  animation: none;
+}
+.yt-dock.yt-faux-full { z-index: 9999; }
+.yt-dock.compact:fullscreen,
+.yt-dock.compact.yt-faux-full { width: 100vw; left: 0; }
+.yt-dock.compact:fullscreen .yt-dock-stage,
+.yt-dock.compact.yt-faux-full .yt-dock-stage { height: auto; }
+.yt-dock:fullscreen .yt-dock-head,
+.yt-dock.yt-faux-full .yt-dock-head { flex: 0 0 auto; }
+.yt-dock:fullscreen .yt-dock-stage,
+.yt-dock.yt-faux-full .yt-dock-stage {
+  flex: 1 1 auto;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  aspect-ratio: auto;
+}

@@ -23,6 +23,14 @@
   const YT_KEY_LS = 'firefy_yt_key';
   const YT_QUOTA_LS = 'firefy_yt_quota';
   const YT_MINI_LS = 'firefy_yt_mini';
+  const YT_SIZE_LS = 'firefy_yt_size_v1';
+  // Tamanho escolhido pelo usuário (pequeno/médio). Mantém compatibilidade com
+  // a preferência antiga de mini player gravada em firefy_yt_mini.
+  const YT_SAVED_SIZE = (() => {
+    const saved = loadJSON(YT_SIZE_LS, null);
+    if (saved === 'small' || saved === 'medium') return saved;
+    return loadJSON(YT_MINI_LS, false) ? 'small' : null;
+  })();
   // Chave local opcional para o app desktop (arquivo yt-key.local.json na pasta do app,
   // ignorado pelo git). Nunca é publicada no site.
   const YT_LOCAL_OFF_LS = 'firefy_yt_local_off';
@@ -62,8 +70,10 @@
       ready: false,
       timer: null,
       lastError: null,
-      mini: !!loadJSON(YT_MINI_LS, false),
-    miniPref: !!loadJSON(YT_MINI_LS, false)
+      size: YT_SAVED_SIZE || 'medium',
+      sizePref: YT_SAVED_SIZE,
+      mini: YT_SAVED_SIZE === 'small',
+      miniPref: YT_SAVED_SIZE === 'small'
     },
   };
 
@@ -756,7 +766,6 @@
   // Cache (local) do ID do canal "Artista - Topic" resolvido para cada artista.
   const YT_TOPIC_CH_LS = 'firefy_yt_topic_channels_v1';
   let ytTopicChannelCache = null;
-
   function ytTopicChannelCacheGet() {
     if (!ytTopicChannelCache || typeof ytTopicChannelCache !== 'object') {
       const saved = loadJSON(YT_TOPIC_CH_LS, {});
@@ -774,6 +783,43 @@
       for (const k of keys.slice(0, keys.length - 250)) delete cache[k];
     }
     saveJSON(YT_TOPIC_CH_LS, cache);
+  }
+
+  // Cache local das buscas do YouTube: repetir a mesma busca em até 20 minutos
+  // não gasta cota de novo e responde na hora (o app continua atualizando as
+  // capas pelo cache do Deezer).
+  const YT_SEARCH_CACHE_LS = 'firefy_yt_search_cache_v1';
+  const YT_SEARCH_CACHE_TTL = 20 * 60 * 1000;
+  const YT_SEARCH_CACHE_MAX = 15;
+
+  function ytSearchCacheKey(query) {
+    return ytNormText(query).replace(/\s+/g, ' ').trim();
+  }
+
+  function ytSearchCacheGet(query) {
+    const key = ytSearchCacheKey(query);
+    if (!key) return null;
+    const all = loadJSON(YT_SEARCH_CACHE_LS, {});
+    if (!all || typeof all !== 'object') return null;
+    const hit = all[key];
+    if (!hit || !Array.isArray(hit.songs)) return null;
+    if (!hit.ts || (Date.now() - hit.ts) > YT_SEARCH_CACHE_TTL) {
+      delete all[key];
+      saveJSON(YT_SEARCH_CACHE_LS, all);
+      return null;
+    }
+    return hit.songs;
+  }
+
+  function ytSearchCacheSet(query, songs) {
+    const key = ytSearchCacheKey(query);
+    if (!key || !Array.isArray(songs) || !songs.length) return;
+    const all = loadJSON(YT_SEARCH_CACHE_LS, {});
+    const cache = (all && typeof all === 'object') ? all : {};
+    cache[key] = { ts: Date.now(), songs };
+    const keys = Object.keys(cache).sort((a, b) => (cache[b].ts || 0) - (cache[a].ts || 0));
+    for (const k of keys.slice(YT_SEARCH_CACHE_MAX)) delete cache[k];
+    saveJSON(YT_SEARCH_CACHE_LS, cache);
   }
 
   // Consulta pública de metadados no Deezer via JSONP (sem chave e sem CORS).
@@ -1020,6 +1066,9 @@
   }
 
   async function searchYouTubeMusic(query) {
+    // Busca repetida recente: usa o cache (economiza cota e é instantânea).
+    const cached = ytSearchCacheGet(query);
+    if (cached) return cached.map((s) => ({ ...s }));
     // Busca ampla na categoria Música: traz Art Tracks oficiais e também
     // clipes/vídeos musicais (só o que o player oficial pode tocar).
     const data = await ytApiGet('search', {
@@ -1077,7 +1126,9 @@
     } catch (err) {
       console.warn('Não foi possível completar os Art Tracks:', err);
     }
-    return ytRankSearchSongs(rawSongs, extraTracks, queryTerms);
+    const ranked = ytRankSearchSongs(rawSongs, extraTracks, queryTerms);
+    ytSearchCacheSet(query, ranked);
+    return ranked;
   }
 
   // -------------------- CAPA DO ÁLBUM (clipes/vídeos no buscador) --------------------
@@ -1089,6 +1140,7 @@
   let albumArtCache = null;
   let albumArtJsonpSeq = 0;
   let albumArtRun = 0;
+  let albumArtObserver = null;
 
   function albumArtCacheGet() {
     if (!albumArtCache || typeof albumArtCache !== 'object') {
@@ -1171,9 +1223,25 @@
     return out.slice(0, 4);
   }
 
+  // Fila única com intervalo mínimo (~9 req/s) para respeitar o limite do
+  // Deezer (evita 429 quando várias capas são resolvidas de uma vez).
+  let deezerCoverChain = Promise.resolve();
+  let deezerCoverNextAt = 0;
+
+  function deezerCoverLookup(query) {
+    const run = deezerCoverChain.then(async () => {
+      const wait = deezerCoverNextAt - Date.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      deezerCoverNextAt = Date.now() + 110;
+      return deezerCoverLookupNow(query);
+    });
+    deezerCoverChain = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
   // Resolve com a URL da capa, '' quando o Deezer respondeu mas não achou nada,
   // ou null em falha temporária (rede/timeout) para tentar de novo depois.
-  function deezerCoverLookup(query) {
+  function deezerCoverLookupNow(query) {
     return new Promise((resolve) => {
       if (!query) { resolve(''); return; }
       const cb = '__firefyDzCb' + (++albumArtJsonpSeq);
@@ -1249,45 +1317,111 @@
 
   async function hydrateSearchAlbumArt(tracks) {
     const run = ++albumArtRun;
+    if (albumArtObserver) { albumArtObserver.disconnect(); albumArtObserver = null; }
     const cache = albumArtCacheGet();
-    const pending = [];
-    const queued = new Set();
-    for (const t of tracks || []) {
+    const list = tracks || [];
+    const pending = new Map();
+    const seenKeys = new Set();
+    for (const t of list) {
       if (!t || t.source !== 'YouTube' || !t.ytMusic || !t.ytId || t.ytTopic) continue;
       const key = ytAlbumArtKey(t);
-      if (!key || queued.has(key)) continue;
-      queued.add(key);
+      if (!key || seenKeys.has(key)) continue;
+      seenKeys.add(key);
       if (typeof cache[key] === 'string') {
         if (cache[key]) applyResolvedAlbumArt(key, cache[key]);
         continue;
       }
       const queries = ytAlbumArtQueries(t);
-      if (queries.length) pending.push({ key, queries });
+      if (queries.length) pending.set(key, queries);
     }
-    if (!pending.length) return;
-    let cursor = 0;
-    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-    const worker = async () => {
-      while (cursor < pending.length) {
-        if (run !== albumArtRun) return;
-        const item = pending[cursor++];
-        let url = '';
-        let transient = false;
-        for (const q of item.queries) {
+    if (!pending.size) return;
+
+    const queued = new Set();
+    const queue = [];
+    let active = 0;
+    let finished = 0;
+    const total = pending.size;
+
+    const pump = () => {
+      while (active < 3 && queue.length) {
+        const key = queue.shift();
+        const queries = pending.get(key);
+        if (!queries) continue;
+        active++;
+        (async () => {
+          let url = '';
+          let transient = false;
+          for (const q of queries) {
+            if (run !== albumArtRun) return;
+            const res = await deezerCoverLookup(q);
+            if (res === null) { transient = true; continue; }
+            if (res) { url = res; break; }
+          }
+          if (!url && transient) { finished++; return; } // falha temporária: tenta na próxima busca
+          albumArtCacheSet(key, url);
           if (run !== albumArtRun) return;
-          const res = await deezerCoverLookup(q);
-          await pause(80); // respeita o limite do Deezer (~10 req/s)
-          if (res === null) { transient = true; continue; }
-          if (res) { url = res; break; }
-        }
-        if (!url && transient) continue; // falha temporária: tenta na próxima busca
-        albumArtCacheSet(item.key, url);
-        if (run !== albumArtRun) continue;
-        if (url) applyResolvedAlbumArt(item.key, url);
+          if (url) applyResolvedAlbumArt(key, url);
+          finished++;
+        })().catch(() => {}).finally(() => {
+          active--;
+          if (run !== albumArtRun) return;
+          if (finished >= total && albumArtObserver) {
+            albumArtObserver.disconnect();
+            albumArtObserver = null;
+          } else {
+            pump();
+          }
+        });
       }
     };
-    const workers = Math.min(3, pending.length);
-    await Promise.all(Array.from({ length: workers }, () => worker()));
+
+    const enqueue = (key) => {
+      if (!pending.has(key) || queued.has(key)) return;
+      queued.add(key);
+      queue.push(key);
+    };
+
+    // As primeiras linhas (topo da lista) carregam na hora; o restante só
+    // quando a linha chega perto da área visível (economiza requisições).
+    let initial = 0;
+    for (const key of pending.keys()) {
+      if (initial++ < 6) enqueue(key);
+    }
+    if ('IntersectionObserver' in window) {
+      const rowKeys = new Map();
+      for (const t of list) {
+        if (t && t.id) {
+          const key = ytAlbumArtKey(t);
+          if (pending.has(key)) rowKeys.set(t.id, key);
+        }
+      }
+      albumArtObserver = new IntersectionObserver((entries) => {
+        if (run !== albumArtRun) return;
+        let any = false;
+        for (const en of entries) {
+          if (!en.isIntersecting) continue;
+          const key = en.target && en.target._ytArtKey;
+          if (key) { enqueue(key); any = true; }
+          if (albumArtObserver) albumArtObserver.unobserve(en.target);
+        }
+        if (any) pump();
+      }, { rootMargin: '350px 0px' });
+      const observed = new Set();
+      for (const row of $$('#searchListBody tr[data-track-id]')) {
+        const key = rowKeys.get(row.getAttribute('data-track-id'));
+        if (!key || queued.has(key)) continue;
+        row._ytArtKey = key;
+        albumArtObserver.observe(row);
+        observed.add(key);
+      }
+      // Segurança: alguma chave sem linha correspondente não fica sem capa.
+      for (const key of pending.keys()) {
+        if (!queued.has(key) && !observed.has(key)) enqueue(key);
+      }
+    } else {
+      for (const key of pending.keys()) enqueue(key);
+    }
+    pump();
   }
 
   async function fetchYouTubeVideo(id) {
@@ -1322,25 +1456,104 @@
   function ytShowDock(show) {
     const dock = $('ytDock');
     if (!dock) return;
+    if (!show && ytIsFullscreen()) exitYtFullscreen();
     dock.hidden = !show;
-    if (show) applyYtMini(state.yt.mini, false);
+    if (show) applyYtSize(state.yt.size, false);
   }
 
-  // Mini player: mantém o player oficial SEMPRE visível, só no menor tamanho
-  // permitido pelo YouTube (200×200). O vídeo continua lá — o Firefy não pode
-  // esconder o player nem separar áudio e vídeo (termos do YouTube).
-  function applyYtMini(mini, persist = true) {
+  // Tela cheia do player oficial (vídeos e Art Tracks). O iframe continua
+  // visível o tempo todo; só o contêiner do player ocupa a tela inteira.
+  function ytFullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function ytIsFullscreen() {
     const dock = $('ytDock');
-    state.yt.mini = !!mini;
-    if (persist) state.yt.miniPref = !!mini;
-    if (dock) dock.classList.toggle('compact', state.yt.mini);
-    const btn = $('btnYtMini');
-    if (btn) {
-      btn.setAttribute('aria-pressed', state.yt.mini ? 'true' : 'false');
-      btn.title = state.yt.mini ? 'Player grande' : 'Mini player (tamanho mínimo do YouTube)';
-      btn.setAttribute('aria-label', btn.title);
+    if (!dock) return false;
+    const fsEl = ytFullscreenElement();
+    return !!((fsEl && (fsEl === dock || dock.contains(fsEl))) || dock.classList.contains('yt-faux-full'));
+  }
+
+  function syncYtFullButton() {
+    const dock = $('ytDock');
+    if (dock) {
+      const fsEl = ytFullscreenElement();
+      if (fsEl && (fsEl === dock || dock.contains(fsEl))) dock.classList.remove('yt-faux-full');
     }
-    if (persist) saveJSON(YT_MINI_LS, state.yt.mini);
+    const btn = $('btnYtFull');
+    if (!btn) return;
+    const on = ytIsFullscreen();
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.title = on ? 'Sair da tela cheia (Esc)' : 'Tela cheia';
+    btn.setAttribute('aria-label', btn.title);
+  }
+
+  async function exitYtFullscreen() {
+    const dock = $('ytDock');
+    if (dock) dock.classList.remove('yt-faux-full');
+    const fsEl = ytFullscreenElement();
+    if (fsEl) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exit) { try { await exit.call(document); } catch { /* ignore */ } }
+    }
+    syncYtFullButton();
+  }
+
+  async function toggleYtFullscreen() {
+    const dock = $('ytDock');
+    if (!dock) return;
+    if (ytIsFullscreen()) { await exitYtFullscreen(); return; }
+    const req = dock.requestFullscreen || dock.webkitRequestFullscreen;
+    if (req) {
+      try {
+        const ret = req.call(dock);
+        if (ret && typeof ret.then === 'function') {
+          // Não deixa uma promessa pendurada travar o botão: se o navegador não
+          // confirmar rápido, usa o modo alternativo logo em seguida.
+          await Promise.race([
+            ret.then(() => {}, () => {}),
+            new Promise((r) => setTimeout(r, 450))
+          ]);
+        }
+        syncYtFullButton();
+        if (ytIsFullscreen()) return;
+      } catch { /* usa o modo alternativo abaixo */ }
+    }
+    // Reserva (ex.: ambiente que bloqueia a Fullscreen API): ocupa a janela toda.
+    dock.classList.add('yt-faux-full');
+    syncYtFullButton();
+  }
+
+  // Tamanhos do player oficial: pequeno (200×200, mínimo do YouTube), médio
+  // (dock padrão) e tela cheia. O vídeo continua SEMPRE visível — o Firefy não
+  // esconde o player nem separa áudio e vídeo (termos do YouTube).
+  function applyYtSize(size, persist = true) {
+    const dock = $('ytDock');
+    const next = size === 'small' ? 'small' : 'medium';
+    if (persist && ytIsFullscreen()) exitYtFullscreen();
+    state.yt.size = next;
+    state.yt.mini = next === 'small';
+    state.yt.miniPref = state.yt.mini;
+    if (persist) state.yt.sizePref = next;
+    if (dock) dock.classList.toggle('compact', next === 'small');
+    const btnSmall = $('btnYtMini');
+    if (btnSmall) {
+      const on = next === 'small';
+      btnSmall.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btnSmall.title = on ? 'Tamanho pequeno (ativo)' : 'Tamanho pequeno (200×200)';
+      btnSmall.setAttribute('aria-label', 'Tamanho pequeno');
+    }
+    const btnMed = $('btnYtMed');
+    if (btnMed) {
+      const on = next === 'medium';
+      btnMed.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btnMed.title = on ? 'Tamanho médio (ativo)' : 'Tamanho médio';
+      btnMed.setAttribute('aria-label', 'Tamanho médio');
+    }
+    if (persist) {
+      saveJSON(YT_SIZE_LS, next);
+      saveJSON(YT_MINI_LS, state.yt.mini);
+    }
   }
 
   function stopYtProgress() {
@@ -1354,7 +1567,7 @@
     stopYtProgress();
     state.yt.timer = setInterval(() => {
       const p = state.yt.player;
-      if (!p || !state.yt.ready || state.mode !== 'youtube') return;
+      if (!p || !state.yt.ready || state.mode !== 'youtube' || !state.playing) return;
       if (progressRange._seeking && progressRange._seeking()) return;
       let dur = 0, cur = 0;
       try {
@@ -1393,6 +1606,7 @@
       startYtProgress();
     } else if (e.data === PlayerState.PAUSED) {
       state.playing = false;
+      stopYtProgress();
       syncPlayButton();
       syncPlayingUI();
     } else if (e.data === PlayerState.ENDED) {
@@ -1457,7 +1671,8 @@
           playsinline: 1,
           rel: 0,
           origin: location.origin,
-          enablejsapi: 1
+          enablejsapi: 1,
+          fs: 1
         },
         events: {
           onReady: () => {
@@ -1466,6 +1681,15 @@
             clearTimeout(timer);
             state.yt.ready = true;
             state.yt.player = player;
+            try {
+              const iframe = player.getIframe ? player.getIframe() : null;
+              if (iframe) {
+                iframe.setAttribute('allowfullscreen', '');
+                iframe.setAttribute('webkitallowfullscreen', '');
+                const allow = iframe.getAttribute('allow') || '';
+                if (!/fullscreen/i.test(allow)) iframe.setAttribute('allow', (allow ? allow + '; ' : '') + 'fullscreen');
+              }
+            } catch { /* ignore */ }
             try { player.setVolume(Number(volumeRange.value) || 85); } catch { /* ignore */ }
             resolve(player);
           },
@@ -1747,8 +1971,8 @@
   }
 
   async function playYoutubeById(id) {
-    // Aba YouTube = vídeo: respeita a preferência salva (player grande por padrão).
-    applyYtMini(state.yt.miniPref, false);
+    // Aba YouTube = vídeo: respeita o tamanho escolhido (médio por padrão).
+    applyYtSize(state.yt.sizePref || 'medium', false);
     let track = null;
     if (ytHasSearchAuth()) {
       try { track = await fetchYouTubeVideo(id); }
@@ -1846,7 +2070,7 @@
       card.setAttribute('aria-label', 'Tocar ' + track.title);
 
       const artInner = track.artwork
-        ? `<img src="${esc(track.artwork)}" alt="" loading="lazy" />`
+        ? `<img src="${esc(track.artwork)}" alt="" loading="lazy" decoding="async" />`
         : `<div class="card-art-placeholder">FY</div>`;
 
       card.innerHTML = `
@@ -1885,7 +2109,7 @@
     const liked = !!state.liked[track.id];
     const num = index + 1;
     const art = track.artwork
-      ? `<img class="track-thumb" src="${esc(track.artwork)}" alt="" loading="lazy" onerror="this.style.display='none'" />`
+      ? `<img class="track-thumb" src="${esc(track.artwork)}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none'" />`
       : `<div class="track-thumb-fallback">♫</div>`;
     const safeList = esc(listRefName);
     const sourceCell = sourceBadge(track.source, track.isLocal, track);
@@ -2741,7 +2965,7 @@
     const txt = cta.querySelector('.yt-cta-text');
     if (txt) {
       txt.textContent = hasAuth
-        ? 'A busca acima inclui todo o catálogo de música do YouTube: Art Tracks oficiais primeiro e depois clipes/vídeos musicais. A reprodução é sempre no player oficial visível (mini player). Para ouvir só o áudio com capa, use “Ouvir no YouTube Music”; para o vídeo grande, abra a aba YouTube.'
+        ? 'A busca acima inclui todo o catálogo de música do YouTube: Art Tracks oficiais primeiro e depois clipes/vídeos musicais. A reprodução é sempre no player oficial visível (pequeno, médio ou tela cheia). Para ouvir só o áudio com capa, use “Ouvir no YouTube Music”; para o vídeo grande, abra a aba YouTube.'
         : 'Quer procurar no catálogo completo do YouTube? O player é o oficial e o vídeo toca inteiro.';
     }
     if (btn) {
@@ -3025,9 +3249,9 @@
       const index = Number(row.getAttribute('data-index'));
       const list = state.searchResults || [];
       if (list[index]) {
-        // No buscador o YouTube toca no mini player (200×200, sempre visível):
-        // é a experiência de música. Na aba YouTube o vídeo abre no player grande.
-        if (list[index].source === 'YouTube') applyYtMini(true, false);
+        // No buscador o YouTube toca no player oficial; respeita o tamanho
+        // escolhido (pequeno por padrão, para a experiência de música).
+        if (list[index].source === 'YouTube') applyYtSize(state.yt.sizePref || 'small', false);
         playFromList(list, index);
       }
     });
@@ -3100,15 +3324,26 @@
         if (!row || row.classList.contains('empty-row')) return;
         const index = Number(row.getAttribute('data-index'));
         const list = state.ytResults || [];
-        // Aba YouTube = vídeo: player grande, salvo se você escolheu fixar o mini.
-        if (list[index] && list[index].source === 'YouTube') applyYtMini(state.yt.miniPref, false);
+        // Aba YouTube = vídeo: respeita o tamanho escolhido (médio por padrão).
+        if (list[index] && list[index].source === 'YouTube') applyYtSize(state.yt.sizePref || 'medium', false);
         if (list[index]) playFromList(list, index);
       });
     }
     const btnYtDockClose = $('btnYtDockClose');
     if (btnYtDockClose) btnYtDockClose.addEventListener('click', () => ytStop(false));
     const btnYtMini = $('btnYtMini');
-    if (btnYtMini) btnYtMini.addEventListener('click', () => applyYtMini(!state.yt.mini));
+    if (btnYtMini) btnYtMini.addEventListener('click', () => applyYtSize('small'));
+    const btnYtMed = $('btnYtMed');
+    if (btnYtMed) btnYtMed.addEventListener('click', () => applyYtSize('medium'));
+    const btnYtFull = $('btnYtFull');
+    if (btnYtFull) btnYtFull.addEventListener('click', toggleYtFullscreen);
+    document.addEventListener('fullscreenchange', syncYtFullButton);
+    document.addEventListener('webkitfullscreenchange', syncYtFullButton);
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const dock = $('ytDock');
+      if (dock && dock.classList.contains('yt-faux-full')) exitYtFullscreen();
+    });
     const btnYtMusic = $('btnYtMusic');
     if (btnYtMusic) btnYtMusic.addEventListener('click', openYtMusic);
     const btnYtCta = $('btnYtCta');
@@ -3300,6 +3535,14 @@
     }
 
     let last = performance.now();
+    let paused = false;
+    let stopped = false;
+
+    function schedule() {
+      if (stopped || paused || document.hidden) return;
+      raf = requestAnimationFrame(frame);
+    }
+
     function frame(now) {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
@@ -3336,7 +3579,7 @@
       ctx.fillRect(0, 0, w, h * 0.35);
       ctx.globalCompositeOperation = 'source-over';
 
-      raf = requestAnimationFrame(frame);
+      schedule();
     }
 
     resize();
@@ -3346,11 +3589,36 @@
       buildFlames();
     });
 
+    // Pausa a animação quando o canvas sai da tela (outra aba do app) ou a
+    // janela fica oculta: economiza CPU/GPU sem mudar o visual.
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => {
+        const visible = entries.some((en) => en.isIntersecting);
+        if (visible && paused) {
+          paused = false;
+          last = performance.now();
+          schedule();
+        } else if (!visible && !paused) {
+          paused = true;
+          cancelAnimationFrame(raf);
+        }
+      }, { threshold: 0.01 });
+      io.observe(canvas);
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        cancelAnimationFrame(raf);
+      } else if (!paused) {
+        last = performance.now();
+        schedule();
+      }
+    });
+
     if (reduce) {
       // draw a few static frames worth of glow/flames
       last = performance.now();
       requestAnimationFrame(frame);
-      setTimeout(() => { cancelAnimationFrame(raf); }, 1200);
+      setTimeout(() => { stopped = true; cancelAnimationFrame(raf); }, 1200);
       // draw one calm frame
       const t = performance.now() / 1000;
       ctx.clearRect(0,0,w,h); ctx.globalCompositeOperation='screen'; drawBaseGlow(t,0.2);
@@ -3359,7 +3627,7 @@
       return;
     }
 
-    raf = requestAnimationFrame(frame);
+    schedule();
   }
 
   // -------------------- EMBERS (background) --------------------
@@ -3451,7 +3719,7 @@
     renderOffline();
     applyConnectivity();
     renderYtQuota();
-    applyYtMini(state.yt.mini);
+    applyYtSize(state.yt.sizePref || 'medium', false);
     await loadLocalYtKey(); // chave local opcional (só no app desktop)
     await loadLocalLibrary(); // loads persisted local tracks
     await loadOfflineLibrary(); // loads cached offline tracks
@@ -3461,7 +3729,8 @@
     window.firefy = {
       state, playFromList, loadTrending, downloadTrack, saveTrackOffline,
       runYoutubeSearch, playYoutubeById, ytQuota, ytStop,
-      showView, togglePlay, playNext, playPrev
+      showView, togglePlay, playNext, playPrev,
+      searchYouTubeMusic, hydrateSearchAlbumArt, applyYtSize, toggleYtFullscreen
     };
   }
 
